@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1 — 2026-12-21
+- Vertical card without an icon: text centered, compact padding (table-like cells in stacks).
+- Unavailable entity: grey icon with an orange "?" badge, as Mushroom shows it (unless `badge_icon` or `color` is set).
+
 ## 1.5.0 — 2026-12-21
 - New view badge `custom:eb-template-badge`: templatable icon, color, label, content, picture, badge and icon animation; `label_info` / `content_info` from the entity; actions; visual editor; looks like the built-in entity badge.
 - Card: `icon_type: entity-picture` (entity picture in a round frame) and templatable `picture`.

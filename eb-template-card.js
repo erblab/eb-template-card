@@ -1,4 +1,4 @@
-// eb-template-card v1.5.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
+// eb-template-card v1.5.1 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
@@ -205,6 +205,7 @@ class EbTemplateCard extends EbBase {
         ha-icon, ha-state-icon { transform-origin: center; display: flex; }
         .txt { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
         .wrap.v .txt { flex: 0 0 auto; width: 100%; }
+        .wrap.v.ni { justify-content: center; padding: 6px 4px; }
         .p { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); }
         .s { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
         .p:empty + .s { font-size: 12.5px; font-weight: 400; color: var(--primary-text-color); }
@@ -239,9 +240,13 @@ class EbTemplateCard extends EbBase {
     const useState = !pic && !iconName && !!st;
     box.hidden = c.icon_type === "none" || (!pic && !iconName && !st);
     root.querySelector(".iw").hidden = box.hidden;
+    root.querySelector(".wrap").classList.toggle("ni", box.hidden);
+    // Icon badge: badge_icon, or a "?" on an unavailable entity (as Mushroom shows it)
+    const unavail = !!st && st.state === "unavailable";
+    const bIcon = v.badge_icon || (unavail ? "mdi:help" : "");
     const bdg = root.querySelector(".bdg");
-    bdg.hidden = !v.badge_icon;
-    if (v.badge_icon) { bdg.querySelector("ha-icon").icon = v.badge_icon; bdg.style.background = this._color(v.badge_color || "primary"); }
+    bdg.hidden = !bIcon;
+    if (bIcon) { bdg.querySelector("ha-icon").icon = bIcon; bdg.style.background = this._color(v.badge_icon ? (v.badge_color || "primary") : "orange"); }
     const shape = c.icon_background || pic ? Math.max(size + 12, 36) : size;
     box.style.width = box.style.height = `${shape}px`;
     box.style.background = c.icon_background && !pic ? `color-mix(in srgb, ${col} 20%, transparent)` : "none";
@@ -250,7 +255,7 @@ class EbTemplateCard extends EbBase {
     ic.hidden = !!pic || useState; sic.hidden = !!pic || !useState;
     const el = useState ? sic : ic;
     if (useState) { sic.hass = this._hass; sic.stateObj = st; } else if (!pic) { ic.icon = iconName; }
-    el.style.color = col;
+    el.style.color = unavail && !v.color ? "var(--disabled-color, #bdbdbd)" : col;
     el.style.setProperty("--mdc-icon-size", `${size}px`);
     el.style.animation = this._anim(v.icon_animation);
     img.style.animation = pic ? this._anim(v.icon_animation) : "";
