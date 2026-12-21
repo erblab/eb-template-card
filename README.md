@@ -1,6 +1,6 @@
 # EB template card
 
-A dependency-free Home Assistant dashboard card that renders icon, color, text, background and animation from Jinja templates or from entity state. It covers the common uses of the Mushroom template and entity cards and of card-mod (borderless cards, templated background, animations) — in a single small file, with a visual editor.
+A dependency-free Home Assistant dashboard card (and view badge) that renders icon, color, text, background and animation from Jinja templates or from entity state. It covers the common uses of the Mushroom template and entity cards and of card-mod (borderless cards, templated background, animations) — in a single small file, with a visual editor. The same file adds `custom:eb-template-badge`, a templated view badge that replaces the Mushroom template badge.
 
 *Magyarul lent / Hungarian below.*
 
@@ -8,7 +8,7 @@ A dependency-free Home Assistant dashboard card that renders icon, color, text, 
 
 **HACS:** HACS → ⋮ → *Custom repositories* → `https://github.com/erblab/eb-template-card`, category **Dashboard** → download *EB template card*. HACS registers the resource for you.
 
-**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.4.0` (JavaScript module). Bump `?v=` on every update.
+**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.5.0` (JavaScript module). Bump `?v=` on every update.
 
 ## Editing
 
@@ -59,7 +59,10 @@ grid_options:
 | `vertical` / `layout` | vertical (default) or `horizontal` |
 | `icon_size` | px; default 40 vertical, 24 horizontal |
 | `icon_background` | round colored icon background (Mushroom-like) |
-| `icon_type: none` | hide the icon |
+| `icon_type` | `icon` (default), `entity-picture` (the entity's picture, e.g. a person photo, in a round frame) or `none` (hide the icon) |
+| `picture` | templatable image URL shown instead of the icon |
+| `badge_icon`, `badge_color` | templatable small badge on the icon (e.g. a person's home state); color default: primary |
+| `primary_font_size`, `secondary_font_size` | px; default 14 / 12 |
 | `icon_color` | legacy (Mushroom) name of `color` |
 | `transparent` | no background, border or shadow |
 | `multiline_secondary` | the secondary line may wrap (`\n` too) |
@@ -67,17 +70,38 @@ grid_options:
 
 The built-in `visibility` and `grid_options` work as usual. Templates are rendered by Home Assistant (`render_template` subscription), exactly like Mushroom does.
 
+## Badge
+
+```yaml
+type: custom:eb-template-badge
+entity: lock.front_door
+label_info: name
+color: "{{ 'green' if is_state(entity, 'locked') else 'red' }}"
+animation: "{{ '' if is_state(entity, 'locked') else 'blink' }}"
+```
+
+| Key | Description |
+|---|---|
+| `entity` | entity; template variable, state icon, target of actions |
+| `icon`, `color`, `label`, `content`, `picture` | templatable; the color tints the icon (default: the entity's state color, as on the built-in badge) |
+| `animation`, `icon_animation` | templatable; whole badge / icon only: `spin`, `shake`, `pulse`, `glow`, `breathe`, `blink` |
+| `name`, `label_info`, `content_info` | as `*_info` on the card; default: no label, content = state; a `label`/`content` template wins |
+| `icon_type` | `icon`, `entity-picture` or `none` |
+| `tap_action`, `hold_action`, `double_tap_action` | as on the card |
+
+It looks like the built-in entity badge and follows the same theme variables. The built-in `visibility` option works.
+
 ### Migrating from Mushroom
 
-Template card: `icon`, `icon_color`, `primary`, `secondary`, actions, `grid_options`, `visibility` carry over as-is; set `vertical: true` explicitly if needed (Mushroom defaults to horizontal). card-mod `--tile-icon-size: 42px` → `icon_size: 42`; card-mod background/animation → `background` / `*_animation`. Entity card: `primary_info`, `secondary_info`, `name`, `layout`, `icon_type` use the same names; a border-removing card-mod → `transparent: true`.
+Template card: `icon`, `icon_color`, `primary`, `secondary`, actions, `grid_options`, `visibility` carry over as-is; set `vertical: true` explicitly if needed (Mushroom defaults to horizontal). card-mod `--tile-icon-size: 42px` → `icon_size: 42`; card-mod background/animation → `background` / `*_animation`. Entity card: `primary_info`, `secondary_info`, `name`, `layout`, `icon_type` use the same names; a border-removing card-mod → `transparent: true`. Person card: `icon_type: entity-picture`, and for the home/away mark `badge_icon: "{{ 'mdi:home' if is_state(entity, 'home') else 'mdi:home-export-outline' }}"` with `badge_color`. Template card `badge_icon` / `badge_color` carry over as-is. card-mod `--card-primary-font-size` → `primary_font_size`. Template badge: `icon`, `color`, `label`, `content`, `picture`, `entity` and actions carry over as-is; a blinking card-mod on an entity badge → `eb-template-badge` with `animation: blink`.
 
 ---
 
 ## Magyarul
 
-Függőség nélküli Home Assistant dashboard-kártya: Jinja-sablonokból vagy az entitás állapotából rajzol ikont, színt, szöveget, hátteret és animációt. A Mushroom template és entity kártya, valamint a card-mod gyakori használatainak (keret-eltüntetés, sablonos háttér, animációk) kiváltására készült, vizuális szerkesztővel.
+Függőség nélküli Home Assistant dashboard-kártya: Jinja-sablonokból vagy az entitás állapotából rajzol ikont, színt, szöveget, hátteret és animációt. A Mushroom template és entity kártya, valamint a card-mod gyakori használatainak (keret-eltüntetés, sablonos háttér, animációk) kiváltására készült, vizuális szerkesztővel. Ugyanez a fájl ad egy sablonos jelvényt is (`custom:eb-template-badge`), a Mushroom template badge helyett.
 
-**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.4.0` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
+**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.5.0` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
 
 **Szerkesztés:** a kártyaválasztóban „EB template card”; a szerkesztő a HA nyelvét követi (magyar vagy angol). A sablonmezők szövegdobozként jelennek meg; minden a YAML-nézetben is elérhető. A beállítások leírása a fenti táblázatban.
 

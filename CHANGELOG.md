@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 — 2026-12-21
+- New view badge `custom:eb-template-badge`: templatable icon, color, label, content, picture, badge and icon animation; `label_info` / `content_info` from the entity; actions; visual editor; looks like the built-in entity badge.
+- Card: `icon_type: entity-picture` (entity picture in a round frame) and templatable `picture`.
+- Card: `primary_font_size`, `secondary_font_size`.
+- Card: templatable `badge_icon` / `badge_color` — a small badge on the icon (Mushroom-compatible names).
+- Badge: without a color, the icon follows the entity's state color, like the built-in entity badge.
+- Editor: the “Hide icon” switch became an “Icon type” choice (icon / entity picture / no icon); picture, icon badge and font size fields.
+- Card and badge share one code base (template subscriptions, actions).
+
 ## 1.4.0 — 2026-12-21
 - First public release.
 - Visual editor in English and Hungarian, following the Home Assistant language; card picker description localized.

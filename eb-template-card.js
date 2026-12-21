@@ -1,8 +1,9 @@
-// eb-template-card v1.4.0 — a dependency-free template card for Home Assistant (no Mushroom, no card-mod)
+// eb-template-card v1.5.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
 // https://github.com/erblab/eb-template-card · MIT License
-// Usage: type: custom:eb-template-card
+// Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
-// Templatable (Jinja) options: icon, color, primary, secondary, background, icon_animation, card_animation
+// CARD
+// Templatable (Jinja) options: icon, color, primary, secondary, background, picture, icon_animation, card_animation
 //   Template variables: entity (the entity id), config (the card configuration)
 // Entity-based display (replaces the Mushroom entity card):
 //   name, primary_info / secondary_info: name | state | last-changed | last-updated | none | <attribute>
@@ -10,14 +11,22 @@
 // Appearance:
 //   vertical (default true) or layout: vertical | horizontal
 //   icon_size (px; default 40 vertical, 24 horizontal), icon_background (default false),
-//   icon_type: icon | none, icon_color (legacy name of color), transparent (no background, border, shadow),
-//   multiline_secondary (secondary line may wrap)
+//   icon_type: icon | entity-picture | none, picture (image URL or template; wins over the icon),
+//   badge_icon / badge_color (templatable small badge on the icon, e.g. a person's home state),
+//   icon_color (legacy name of color), transparent (no background, border, shadow),
+//   primary_font_size / secondary_font_size (px), multiline_secondary (secondary line may wrap)
 // Actions: tap_action, hold_action, double_tap_action, icon_tap_action:
 //   navigate | more-info | toggle | perform-action (call-service) | url | none; confirmation supported
 // Animations: spin, shake, pulse, glow, breathe, blink (empty or "none" = off)
+//
+// BADGE (replaces the Mushroom template badge and card-mod on entity badges)
+// Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation
+// Entity-based: name, label_info / content_info (as *_info above; default: no label, content = state)
+// icon_type: icon | entity-picture | none; actions: tap_action, hold_action, double_tap_action
+// Without a color, the icon follows the entity's state color, like the built-in entity badge.
+//
 // Visual editor: English or Hungarian, following the Home Assistant language.
-// Visibility: the built-in Home Assistant "visibility" option works on this card.
-const TPL_KEYS = ["icon", "color", "primary", "secondary", "background", "icon_animation", "card_animation"];
+// Visibility: the built-in Home Assistant "visibility" option works on both.
 const ANIMS = {
   spin: "eb-spin 2s linear infinite",
   shake: "eb-shake 0.6s ease-in-out infinite",
@@ -26,27 +35,17 @@ const ANIMS = {
   breathe: "eb-breathe 3s ease-in-out infinite",
   blink: "eb-blink 1s ease-in-out infinite",
 };
+const KEYFRAMES = `
+  @keyframes eb-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes eb-shake { 0%,100% { transform: rotate(0deg); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
+  @keyframes eb-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
+  @keyframes eb-glow { 0%,100% { filter: drop-shadow(0 0 0 currentColor); } 50% { filter: drop-shadow(0 0 8px currentColor); } }
+  @keyframes eb-breathe { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
+  @keyframes eb-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }`;
 const CSS_COLOR = /^(#|rgb|hsl|var\()/;
 
-class EbTemplateCard extends HTMLElement {
-  setConfig(config) {
-    if (!config) throw new Error("Missing configuration");
-    const c = { ...config };
-    if (c.layout) c.vertical = c.layout === "vertical";
-    if (c.vertical === undefined) c.vertical = true;
-    if (c.color === undefined && c.icon_color !== undefined) c.color = c.icon_color;
-    if (c.icon_size === undefined) c.icon_size = c.vertical ? 40 : 24;
-    this._config = c;
-    this._vals = {};
-    if (this._unsubs) this._unsub();
-    this._built = false;
-  }
-  getGridOptions() {
-    return this._config && !this._config.vertical
-      ? { columns: 6, rows: 1, min_columns: 3, min_rows: 1 }
-      : { columns: 3, rows: 2, min_columns: 2, min_rows: 1 };
-  }
-  getCardSize() { return this._config && !this._config.vertical ? 1 : 2; }
+// Shared by the card and the badge: template subscriptions, colors, entity texts, pictures, actions
+class EbBase extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (!this._built) this._build();
@@ -55,84 +54,29 @@ class EbTemplateCard extends HTMLElement {
   }
   connectedCallback() { if (this._hass && !this._unsubs) this._subscribe(); }
   disconnectedCallback() { this._unsub(); }
+  _reset() {
+    this._vals = {};
+    if (this._unsubs) this._unsub();
+    this._built = false;
+  }
   _unsub() {
     (this._unsubs || []).forEach((p) => Promise.resolve(p).then((u) => u && u()).catch(() => {}));
     this._unsubs = null;
   }
   _subscribe() {
     const c = this._config;
+    if (!c) return;
     this._unsubs = [];
-    for (const key of TPL_KEYS) {
+    for (const key of this.constructor.TPL_KEYS) {
       const v = c[key];
       if (typeof v !== "string") continue;
       if (!v.includes("{")) { this._vals[key] = v.trim(); continue; }
       const p = this._hass.connection.subscribeMessage(
         (msg) => { if ("result" in msg) { this._vals[key] = String(msg.result).trim(); this._render(); } },
         { type: "render_template", template: v, variables: { config: c, entity: c.entity }, strict: false }
-      ).catch((e) => { this._vals[key] = ""; console.warn("eb-template-card", key, e); });
+      ).catch((e) => { this._vals[key] = ""; console.warn(this.localName, key, e); });
       this._unsubs.push(p);
     }
-  }
-  _build() {
-    this._built = true;
-    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
-    root.innerHTML = `
-      <style>
-        :host { display: block; height: 100%; }
-        ha-card { height: 100%; box-sizing: border-box; cursor: pointer; user-select: none; -webkit-user-select: none; }
-        ha-card.t { background: none; box-shadow: none; border: none; }
-        .wrap { display: flex; height: 100%; padding: 10px; gap: 10px; box-sizing: border-box; align-items: center; }
-        .wrap.v { flex-direction: column; justify-content: space-between; text-align: center; gap: 10px; padding: 13px 10px 12px; }
-        .icon { display: flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; }
-        .icon[hidden], [hidden] { display: none !important; }
-        ha-icon, ha-state-icon { transform-origin: center; display: flex; }
-        .txt { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
-        .wrap.v .txt { flex: 0 0 auto; width: 100%; }
-        .p { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); }
-        .s { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
-        .p:empty + .s { font-size: 12.5px; font-weight: 400; color: var(--primary-text-color); }
-        .p, .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .s.ml { white-space: pre-line; }
-        .p:empty, .s:empty { display: none; }
-        @keyframes eb-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        @keyframes eb-shake { 0%,100% { transform: rotate(0deg); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
-        @keyframes eb-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
-        @keyframes eb-glow { 0%,100% { filter: drop-shadow(0 0 0 currentColor); } 50% { filter: drop-shadow(0 0 8px currentColor); } }
-        @keyframes eb-breathe { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
-        @keyframes eb-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }
-      </style>
-      <ha-card><div class="wrap"><div class="icon"><ha-icon></ha-icon><ha-state-icon hidden></ha-state-icon></div>
-      <div class="txt"><div class="p"></div><div class="s"></div></div></div></ha-card>`;
-    const card = root.querySelector("ha-card");
-    const iconBox = root.querySelector(".icon");
-    // Tap, hold, double tap
-    let holdTimer = null, held = false, lastTap = 0, tapTimer = null, fromIcon = false;
-    const down = (e) => {
-      fromIcon = iconBox.contains(e.composedPath ? e.composedPath()[0] : e.target);
-      held = false;
-      clearTimeout(holdTimer);
-      holdTimer = setTimeout(() => { held = true; this._act("hold_action"); }, 500);
-    };
-    const up = () => {
-      clearTimeout(holdTimer);
-      if (held) return;
-      const c = this._config;
-      if (fromIcon && c.icon_tap_action) { this._act("icon_tap_action"); return; }
-      if (c.double_tap_action && c.double_tap_action.action !== "none") {
-        const now = Date.now();
-        if (now - lastTap < 250) { clearTimeout(tapTimer); lastTap = 0; this._act("double_tap_action"); return; }
-        lastTap = now;
-        tapTimer = setTimeout(() => this._act("tap_action"), 250);
-      } else {
-        this._act("tap_action");
-      }
-    };
-    card.addEventListener("pointerdown", down);
-    card.addEventListener("pointerup", up);
-    card.addEventListener("pointercancel", () => clearTimeout(holdTimer));
-    card.addEventListener("pointerleave", () => clearTimeout(holdTimer));
-    card.addEventListener("contextmenu", (e) => e.preventDefault());
-    this._render();
   }
   _color(c) {
     if (!c) return "var(--state-icon-color, var(--paper-item-icon-color))";
@@ -140,6 +84,13 @@ class EbTemplateCard extends HTMLElement {
     return `var(--${c}-color, ${c})`;
   }
   _anim(name) { return ANIMS[(name || "").toLowerCase()] || "none"; }
+  // The theme's state color of an entity (as the built-in badge and tile use it)
+  _stateColor(st) {
+    if (!st) return this._color("");
+    const d = st.entity_id.split(".")[0], s = String(st.state).replace(/ /g, "_");
+    const off = ["off", "unavailable", "unknown", "idle", "standby", "closed", "not_home", "locked"].includes(st.state);
+    return `var(--state-${d}-${s}-color, var(--state-${d}-${off ? "inactive" : "active"}-color, var(--state-${off ? "inactive" : "active"}-color, var(--state-icon-color))))`;
+  }
   _info(kind, st) {
     const c = this._config, h = this._hass;
     if (!kind || kind === "none" || !st) return "";
@@ -159,40 +110,41 @@ class EbTemplateCard extends HTMLElement {
     if (st.attributes[kind] !== undefined) return String(st.attributes[kind]);
     return "";
   }
-  _render() {
-    const root = this.shadowRoot; if (!root || !this._config || !this._hass) return;
-    const c = this._config, v = this._vals;
-    const st = c.entity ? this._hass.states[c.entity] : undefined;
-    const size = Number(c.icon_size) || 40;
-    const col = this._color(v.color);
-    const card = root.querySelector("ha-card");
-    card.classList.toggle("t", !!c.transparent);
-    card.style.background = v.background ? (CSS_COLOR.test(v.background) ? v.background : `var(--${v.background}-color, ${v.background})`) : "";
-    card.style.animation = this._anim(v.card_animation);
-    root.querySelector(".wrap").classList.toggle("v", !!c.vertical);
-    // Icon: template/fixed icon, otherwise the entity's own (state-dependent) icon
-    const box = root.querySelector(".icon");
-    const ic = root.querySelector("ha-icon");
-    const sic = root.querySelector("ha-state-icon");
-    const iconName = v.icon || "";
-    const useState = !iconName && !!st;
-    box.hidden = c.icon_type === "none" || (!iconName && !st);
-    const shape = c.icon_background ? Math.max(size + 12, 36) : size;
-    box.style.width = box.style.height = `${shape}px`;
-    box.style.background = c.icon_background ? `color-mix(in srgb, ${col} 20%, transparent)` : "none";
-    ic.hidden = useState; sic.hidden = !useState;
-    const el = useState ? sic : ic;
-    if (useState) { sic.hass = this._hass; sic.stateObj = st; } else { ic.icon = iconName; }
-    el.style.color = col;
-    el.style.setProperty("--mdc-icon-size", `${size}px`);
-    el.style.animation = this._anim(v.icon_animation);
-    // Texts
-    const prim = c.primary !== undefined ? (v.primary || "") : this._info(c.primary_info, st);
-    const sec = c.secondary !== undefined ? (v.secondary || "") : this._info(c.secondary_info, st);
-    root.querySelector(".p").textContent = prim;
-    const s = root.querySelector(".s");
-    s.textContent = sec;
-    s.classList.toggle("ml", !!c.multiline_secondary);
+  // Picture URL: the picture option (fixed or template) wins, then the entity picture with icon_type: entity-picture
+  _picture(st) {
+    const c = this._config;
+    let url = this._vals.picture || (c.icon_type === "entity-picture" && st ? st.attributes.entity_picture : "") || "";
+    if (url && url.startsWith("/") && this._hass.hassUrl) url = this._hass.hassUrl(url);
+    return url;
+  }
+  // Tap, hold, double tap (and optionally icon tap) on the given element
+  _bindActions(target, iconBox) {
+    let holdTimer = null, held = false, lastTap = 0, tapTimer = null, fromIcon = false;
+    const down = (e) => {
+      fromIcon = !!iconBox && iconBox.contains(e.composedPath ? e.composedPath()[0] : e.target);
+      held = false;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => { held = true; this._act("hold_action"); }, 500);
+    };
+    const up = () => {
+      clearTimeout(holdTimer);
+      if (held) return;
+      const c = this._config;
+      if (fromIcon && c.icon_tap_action) { this._act("icon_tap_action"); return; }
+      if (c.double_tap_action && c.double_tap_action.action !== "none") {
+        const now = Date.now();
+        if (now - lastTap < 250) { clearTimeout(tapTimer); lastTap = 0; this._act("double_tap_action"); return; }
+        lastTap = now;
+        tapTimer = setTimeout(() => this._act("tap_action"), 250);
+      } else {
+        this._act("tap_action");
+      }
+    };
+    target.addEventListener("pointerdown", down);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", () => clearTimeout(holdTimer));
+    target.addEventListener("pointerleave", () => clearTimeout(holdTimer));
+    target.addEventListener("contextmenu", (e) => e.preventDefault());
   }
   _act(which) {
     const c = this._config;
@@ -215,46 +167,239 @@ class EbTemplateCard extends HTMLElement {
     }
   }
 }
-// ---- Visual editor (ha-form). Template fields are plain text boxes; the YAML view still covers everything. ----
+
+class EbTemplateCard extends EbBase {
+  static get TPL_KEYS() { return ["icon", "color", "primary", "secondary", "background", "picture", "badge_icon", "badge_color", "icon_animation", "card_animation"]; }
+  setConfig(config) {
+    if (!config) throw new Error("Missing configuration");
+    const c = { ...config };
+    if (c.layout) c.vertical = c.layout === "vertical";
+    if (c.vertical === undefined) c.vertical = true;
+    if (c.color === undefined && c.icon_color !== undefined) c.color = c.icon_color;
+    if (c.icon_size === undefined) c.icon_size = c.vertical ? 40 : 24;
+    this._config = c;
+    this._reset();
+  }
+  getGridOptions() {
+    return this._config && !this._config.vertical
+      ? { columns: 6, rows: 1, min_columns: 3, min_rows: 1 }
+      : { columns: 3, rows: 2, min_columns: 2, min_rows: 1 };
+  }
+  getCardSize() { return this._config && !this._config.vertical ? 1 : 2; }
+  _build() {
+    this._built = true;
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { display: block; height: 100%; }
+        ha-card { height: 100%; box-sizing: border-box; cursor: pointer; user-select: none; -webkit-user-select: none; }
+        ha-card.t { background: none; box-shadow: none; border: none; }
+        .wrap { display: flex; height: 100%; padding: 10px; gap: 10px; box-sizing: border-box; align-items: center; }
+        .wrap.v { flex-direction: column; justify-content: space-between; text-align: center; gap: 10px; padding: 13px 10px 12px; }
+        .icon { display: flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; overflow: hidden; }
+        .icon[hidden], [hidden] { display: none !important; }
+        .pic { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+        .iw { position: relative; display: flex; flex: none; }
+        .bdg { position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+        .bdg ha-icon { --mdc-icon-size: 12px; color: var(--text-primary-color, #fff); }
+        ha-icon, ha-state-icon { transform-origin: center; display: flex; }
+        .txt { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
+        .wrap.v .txt { flex: 0 0 auto; width: 100%; }
+        .p { font-weight: 500; font-size: 14px; line-height: 20px; color: var(--primary-text-color); }
+        .s { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+        .p:empty + .s { font-size: 12.5px; font-weight: 400; color: var(--primary-text-color); }
+        .p, .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .s.ml { white-space: pre-line; }
+        .p:empty, .s:empty { display: none; }
+        ${KEYFRAMES}
+      </style>
+      <ha-card><div class="wrap"><div class="iw"><div class="icon"><ha-icon></ha-icon><ha-state-icon hidden></ha-state-icon><img class="pic" alt="" hidden></div><div class="bdg" hidden><ha-icon></ha-icon></div></div>
+      <div class="txt"><div class="p"></div><div class="s"></div></div></div></ha-card>`;
+    this._bindActions(root.querySelector("ha-card"), root.querySelector(".iw"));
+    this._render();
+  }
+  _render() {
+    const root = this.shadowRoot; if (!root || !this._config || !this._hass) return;
+    const c = this._config, v = this._vals;
+    const st = c.entity ? this._hass.states[c.entity] : undefined;
+    const size = Number(c.icon_size) || 40;
+    const col = this._color(v.color);
+    const card = root.querySelector("ha-card");
+    card.classList.toggle("t", !!c.transparent);
+    card.style.background = v.background ? (CSS_COLOR.test(v.background) ? v.background : `var(--${v.background}-color, ${v.background})`) : "";
+    card.style.animation = this._anim(v.card_animation);
+    root.querySelector(".wrap").classList.toggle("v", !!c.vertical);
+    // Icon: picture, template/fixed icon, otherwise the entity's own (state-dependent) icon
+    const box = root.querySelector(".icon");
+    const ic = root.querySelector(".icon ha-icon");
+    const sic = root.querySelector("ha-state-icon");
+    const img = root.querySelector(".pic");
+    const pic = c.icon_type === "none" ? "" : this._picture(st);
+    const iconName = v.icon || "";
+    const useState = !pic && !iconName && !!st;
+    box.hidden = c.icon_type === "none" || (!pic && !iconName && !st);
+    root.querySelector(".iw").hidden = box.hidden;
+    const bdg = root.querySelector(".bdg");
+    bdg.hidden = !v.badge_icon;
+    if (v.badge_icon) { bdg.querySelector("ha-icon").icon = v.badge_icon; bdg.style.background = this._color(v.badge_color || "primary"); }
+    const shape = c.icon_background || pic ? Math.max(size + 12, 36) : size;
+    box.style.width = box.style.height = `${shape}px`;
+    box.style.background = c.icon_background && !pic ? `color-mix(in srgb, ${col} 20%, transparent)` : "none";
+    img.hidden = !pic;
+    if (pic && img.getAttribute("src") !== pic) img.setAttribute("src", pic);
+    ic.hidden = !!pic || useState; sic.hidden = !!pic || !useState;
+    const el = useState ? sic : ic;
+    if (useState) { sic.hass = this._hass; sic.stateObj = st; } else if (!pic) { ic.icon = iconName; }
+    el.style.color = col;
+    el.style.setProperty("--mdc-icon-size", `${size}px`);
+    el.style.animation = this._anim(v.icon_animation);
+    img.style.animation = pic ? this._anim(v.icon_animation) : "";
+    // Texts
+    const prim = c.primary !== undefined ? (v.primary || "") : this._info(c.primary_info, st);
+    const sec = c.secondary !== undefined ? (v.secondary || "") : this._info(c.secondary_info, st);
+    const p = root.querySelector(".p"), s = root.querySelector(".s");
+    p.textContent = prim;
+    s.textContent = sec;
+    s.classList.toggle("ml", !!c.multiline_secondary);
+    fontSize(p, c.primary_font_size);
+    fontSize(s, c.secondary_font_size);
+  }
+}
+function fontSize(el, px) {
+  const n = Number(px);
+  el.style.fontSize = n ? `${n}px` : "";
+  el.style.lineHeight = n ? `${Math.round(n * 1.3)}px` : "";
+}
+
+// ---- Badge: same look as the built-in entity badge ----
+class EbTemplateBadge extends EbBase {
+  static get TPL_KEYS() { return ["icon", "color", "label", "content", "picture", "animation", "icon_animation"]; }
+  setConfig(config) {
+    if (!config) throw new Error("Missing configuration");
+    const c = { ...config };
+    if (c.color === undefined && c.icon_color !== undefined) c.color = c.icon_color;
+    this._config = c;
+    this._reset();
+  }
+  _build() {
+    this._built = true;
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { display: inline-block; --eb-badge-size: var(--ha-badge-size, 36px); }
+        [hidden] { display: none !important; }
+        .b { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: var(--eb-badge-size); min-width: var(--eb-badge-size);
+          padding: 0 12px; border-radius: var(--ha-badge-border-radius, calc(var(--eb-badge-size) / 2));
+          background: var(--ha-card-background, var(--card-background-color, #fff));
+          -webkit-backdrop-filter: var(--ha-card-backdrop-filter, none); backdrop-filter: var(--ha-card-backdrop-filter, none);
+          border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+          box-shadow: var(--ha-card-box-shadow, none); cursor: pointer; user-select: none; -webkit-user-select: none; }
+        .b.hi { padding-inline-start: 8px; }
+        .b.only { padding: 0; justify-content: center; width: var(--eb-badge-size); }
+        .ic { display: flex; align-items: center; justify-content: center; flex: none; }
+        ha-icon, ha-state-icon { --mdc-icon-size: 18px; display: flex; transform-origin: center; }
+        .pic { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
+        .info { display: flex; flex-direction: column; align-items: flex-start; padding-inline-end: 4px; min-width: 0; }
+        .l { font-size: 10px; font-weight: 500; line-height: 10px; letter-spacing: 0.1px; color: var(--secondary-text-color); }
+        .c { font-size: 12px; font-weight: 500; line-height: 16px; letter-spacing: 0.1px; color: var(--primary-text-color); }
+        .l, .c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .l:empty, .c:empty, .info:empty { display: none; }
+        ${KEYFRAMES}
+      </style>
+      <div class="b"><div class="ic"><ha-icon></ha-icon><ha-state-icon hidden></ha-state-icon><img class="pic" alt="" hidden></div>
+      <div class="info"><div class="l"></div><div class="c"></div></div></div>`;
+    this._bindActions(root.querySelector(".b"), null);
+    this._render();
+  }
+  _render() {
+    const root = this.shadowRoot; if (!root || !this._config || !this._hass) return;
+    const c = this._config, v = this._vals;
+    const st = c.entity ? this._hass.states[c.entity] : undefined;
+    const b = root.querySelector(".b");
+    b.style.animation = this._anim(v.animation);
+    const box = root.querySelector(".ic");
+    const ic = root.querySelector("ha-icon");
+    const sic = root.querySelector("ha-state-icon");
+    const img = root.querySelector(".pic");
+    const pic = c.icon_type === "none" ? "" : this._picture(st);
+    const iconName = v.icon || "";
+    const useState = !pic && !iconName && !!st;
+    const showIcon = c.icon_type !== "none" && (!!pic || !!iconName || !!st);
+    box.hidden = !showIcon;
+    img.hidden = !pic;
+    if (pic && img.getAttribute("src") !== pic) img.setAttribute("src", pic);
+    ic.hidden = !!pic || useState; sic.hidden = !!pic || !useState;
+    const el = useState ? sic : ic;
+    if (useState) { sic.hass = this._hass; sic.stateObj = st; } else if (!pic) { ic.icon = iconName; }
+    el.style.color = v.color ? this._color(v.color) : this._stateColor(st);
+    el.style.animation = this._anim(v.icon_animation);
+    // Texts: templates win; otherwise label_info (default none) and content_info (default state)
+    const label = c.label !== undefined ? (v.label || "") : this._info(c.label_info, st);
+    const content = c.content !== undefined ? (v.content || "") : this._info(c.content_info || "state", st);
+    root.querySelector(".l").textContent = label;
+    root.querySelector(".c").textContent = content;
+    const hasText = !!(label || content);
+    b.classList.toggle("hi", showIcon && hasText);
+    b.classList.toggle("only", showIcon && !hasText);
+  }
+}
+
+// ---- Visual editors (ha-form). Template fields are plain text boxes; the YAML view still covers everything. ----
 const isTpl = (v) => typeof v === "string" && v.includes("{");
 const I18N = {
   en: {
     entity: "Entity", name: "Name", icon: "Icon", color: "Color",
     primary_info: "Primary line (from entity)", secondary_info: "Secondary line (from entity)",
     primary: "Primary line template", secondary: "Secondary line template", multiline_secondary: "Secondary line may wrap",
-    layout: "Layout", icon_size: "Icon size (px)", icon_background: "Colored icon background", hide_icon: "Hide icon",
+    layout: "Layout", icon_size: "Icon size (px)", icon_background: "Colored icon background", icon_type: "Icon type",
+    picture: "Picture (URL or template)", badge_icon: "Icon badge", badge_color: "Icon badge color",
+    h_badge_icon: "Small badge on the icon, e.g. {{ 'mdi:home' if is_state(entity, 'home') else '' }}",
+    primary_font_size: "Primary font size (px)", secondary_font_size: "Secondary font size (px)",
     transparent: "Transparent (no border or background)", background: "Card background (template or color)",
-    icon_animation: "Icon animation", card_animation: "Card animation",
+    icon_animation: "Icon animation", card_animation: "Card animation", animation: "Badge animation",
+    label: "Label template", content: "Content template", label_info: "Label (from entity)", content_info: "Content (from entity)",
     tap_action: "Tap action", hold_action: "Hold action", double_tap_action: "Double tap action", icon_tap_action: "Icon tap action",
     h_icon: "mdi:… or a Jinja template ({{ … }}); empty = the entity's own icon",
     h_color: "HA color name, #hex or a Jinja template",
     h_primary: "If set, this wins over “Primary line (from entity)”",
     h_secondary: "If set, this wins over “Secondary line (from entity)”",
+    h_label: "If set, this wins over “Label (from entity)”",
+    h_content: "If set, this wins over “Content (from entity)”; default content: the state",
+    h_picture: "Image URL or template; shown instead of the icon",
     h_background: "e.g. rgba(229, 57, 53, 0.25), a color name or a template; empty = theme background",
     h_icon_animation: "Pick one, or a template returning spin / shake / pulse / glow / breathe / blink",
     h_card_animation: "Pick one, or a template",
+    h_animation: "Pick one, or a template (e.g. blink while the door is open)",
     s_texts: "Texts", s_look: "Appearance", s_actions: "Actions",
     o_none: "None", o_name: "Name", o_state: "State", o_last_changed: "Last changed", o_last_updated: "Last updated",
-    o_vertical: "Vertical", o_horizontal: "Horizontal",
+    o_vertical: "Vertical", o_horizontal: "Horizontal", o_icon: "Icon", o_entity_picture: "Entity picture", o_hidden: "No icon",
   },
   hu: {
     entity: "Entitás", name: "Név", icon: "Ikon", color: "Szín",
     primary_info: "Első sor (entitásból)", secondary_info: "Második sor (entitásból)",
     primary: "Első sor sablon", secondary: "Második sor sablon", multiline_secondary: "A második sor tördelhető",
-    layout: "Elrendezés", icon_size: "Ikonméret (px)", icon_background: "Színes ikonháttér", hide_icon: "Ikon nélkül",
+    layout: "Elrendezés", icon_size: "Ikonméret (px)", icon_background: "Színes ikonháttér", icon_type: "Ikon típusa",
+    picture: "Kép (URL vagy sablon)", badge_icon: "Ikonjelvény", badge_color: "Ikonjelvény színe",
+    h_badge_icon: "Kis jelvény az ikonon, pl. {{ 'mdi:home' if is_state(entity, 'home') else '' }}",
+    primary_font_size: "Első sor betűmérete (px)", secondary_font_size: "Második sor betűmérete (px)",
     transparent: "Átlátszó (keret és háttér nélkül)", background: "Kártyaháttér (sablon vagy szín)",
-    icon_animation: "Ikonanimáció", card_animation: "Kártyaanimáció",
+    icon_animation: "Ikonanimáció", card_animation: "Kártyaanimáció", animation: "Jelvényanimáció",
+    label: "Címke sablon", content: "Tartalom sablon", label_info: "Címke (entitásból)", content_info: "Tartalom (entitásból)",
     tap_action: "Koppintás", hold_action: "Hosszú nyomás", double_tap_action: "Dupla koppintás", icon_tap_action: "Koppintás az ikonra",
     h_icon: "mdi:… vagy Jinja-sablon ({{ … }}); üresen az entitás saját ikonja",
     h_color: "HA-színnév, #hex vagy Jinja-sablon",
     h_primary: "Ha kitöltöd, ez az erősebb az „Első sor (entitásból)” beállításnál",
     h_secondary: "Ha kitöltöd, ez az erősebb a „Második sor (entitásból)” beállításnál",
+    h_label: "Ha kitöltöd, ez az erősebb a „Címke (entitásból)” beállításnál",
+    h_content: "Ha kitöltöd, ez az erősebb a „Tartalom (entitásból)” beállításnál; alapból az állapot",
+    h_picture: "Kép URL-je vagy sablon; az ikon helyén jelenik meg",
     h_background: "Pl. rgba(229, 57, 53, 0.25), színnév vagy sablon; üresen a téma háttere",
     h_icon_animation: "Választható, vagy sablon, ami spin / shake / pulse / glow / breathe / blink értéket ad",
     h_card_animation: "Választható, vagy sablon",
+    h_animation: "Választható, vagy sablon (pl. villogás, amíg nyitva van)",
     s_texts: "Szövegek", s_look: "Megjelenés", s_actions: "Műveletek",
     o_none: "Nincs", o_name: "Név", o_state: "Állapot", o_last_changed: "Utolsó változás", o_last_updated: "Utolsó frissítés",
-    o_vertical: "Álló", o_horizontal: "Fekvő",
+    o_vertical: "Álló", o_horizontal: "Fekvő", o_icon: "Ikon", o_entity_picture: "Az entitás képe", o_hidden: "Ikon nélkül",
   },
 };
 const lang = (hass) => {
@@ -263,61 +408,101 @@ const lang = (hass) => {
 };
 const tr = (hass, key) => I18N[lang(hass)][key] ?? I18N.en[key] ?? key;
 const ACTIONS = ["more-info", "toggle", "navigate", "url", "perform-action", "none"];
-// Form fields <-> card keys (layout <-> vertical, hide_icon <-> icon_type, color <-> icon_color)
-function cfgToForm(c) {
-  const d = { ...c };
-  d.layout = c.layout || (c.vertical === false ? "horizontal" : "vertical");
-  if (d.color === undefined && c.icon_color !== undefined) d.color = c.icon_color;
-  d.hide_icon = c.icon_type === "none";
-  return d;
-}
-function edSchema(d, hass) {
+// Shared schema pieces
+const fields = (d, hass) => {
   const t = (k) => tr(hass, k);
   const INFO_OPTS = ["none", "name", "state", "last-changed", "last-updated"].map((v) => ({ value: v, label: t("o_" + v.replace("-", "_")) }));
   const ANIM_OPTS = [{ value: "", label: t("o_none") }, ...Object.keys(ANIMS).map((a) => ({ value: a, label: a }))];
-  const tplOr = (name, sel) => (isTpl(d[name]) ? { name, selector: { text: { multiline: true } } } : { name, selector: sel });
-  const anim = (name) => (isTpl(d[name]) ? { name, selector: { text: { multiline: true } } }
-    : { name, selector: { select: { mode: "dropdown", custom_value: true, options: ANIM_OPTS } } });
-  const act = (name, def) => ({ name, selector: { ui_action: { actions: ACTIONS, default_action: def } } });
+  return {
+    t, INFO_OPTS,
+    tplOr: (name, sel) => (isTpl(d[name]) ? { name, selector: { text: { multiline: true } } } : { name, selector: sel }),
+    anim: (name) => (isTpl(d[name]) ? { name, selector: { text: { multiline: true } } }
+      : { name, selector: { select: { mode: "dropdown", custom_value: true, options: ANIM_OPTS } } }),
+    act: (name, def) => ({ name, selector: { ui_action: { actions: ACTIONS, default_action: def } } }),
+    iconType: { name: "icon_type", selector: { select: { mode: "dropdown", options: [
+      { value: "icon", label: t("o_icon") }, { value: "entity-picture", label: t("o_entity_picture") }, { value: "none", label: t("o_hidden") }] } } },
+    px: (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box", unit_of_measurement: "px" } } }),
+  };
+};
+function cardSchema(d, hass) {
+  const f = fields(d, hass);
   return [
     { name: "entity", selector: { entity: {} } },
     { name: "", type: "grid", schema: [
-      { ...tplOr("icon", { icon: {} }), context: { icon_entity: "entity" } },
-      tplOr("color", { ui_color: {} }),
+      { ...f.tplOr("icon", { icon: {} }), context: { icon_entity: "entity" } },
+      f.tplOr("color", { ui_color: {} }),
     ] },
     { name: "name", selector: { text: {} } },
-    { name: "texts", type: "expandable", flatten: true, title: t("s_texts"), icon: "mdi:text-short", schema: [
+    { name: "texts", type: "expandable", flatten: true, title: f.t("s_texts"), icon: "mdi:text-short", schema: [
       { name: "", type: "grid", schema: [
-        { name: "primary_info", selector: { select: { mode: "dropdown", options: INFO_OPTS } } },
-        { name: "secondary_info", selector: { select: { mode: "dropdown", options: INFO_OPTS } } },
+        { name: "primary_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
+        { name: "secondary_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
       ] },
       { name: "primary", selector: { text: { multiline: true } } },
       { name: "secondary", selector: { text: { multiline: true } } },
+      { name: "", type: "grid", schema: [f.px("primary_font_size", 8, 48), f.px("secondary_font_size", 8, 48)] },
       { name: "multiline_secondary", selector: { boolean: {} } },
     ] },
-    { name: "look", type: "expandable", flatten: true, title: t("s_look"), icon: "mdi:palette", schema: [
+    { name: "look", type: "expandable", flatten: true, title: f.t("s_look"), icon: "mdi:palette", schema: [
       { name: "", type: "grid", schema: [
         { name: "layout", selector: { select: { mode: "dropdown", options: [
-          { value: "vertical", label: t("o_vertical") }, { value: "horizontal", label: t("o_horizontal") }] } } },
-        { name: "icon_size", selector: { number: { min: 12, max: 96, step: 1, mode: "box", unit_of_measurement: "px" } } },
+          { value: "vertical", label: f.t("o_vertical") }, { value: "horizontal", label: f.t("o_horizontal") }] } } },
+        f.px("icon_size", 12, 96),
       ] },
+      f.iconType,
+      { name: "picture", selector: { text: { multiline: isTpl(d.picture) } } },
+      { name: "", type: "grid", schema: [f.tplOr("badge_icon", { icon: {} }), f.tplOr("badge_color", { ui_color: {} })] },
       { name: "", type: "grid", schema: [
         { name: "icon_background", selector: { boolean: {} } },
-        { name: "hide_icon", selector: { boolean: {} } },
         { name: "transparent", selector: { boolean: {} } },
       ] },
       { name: "background", selector: { text: { multiline: isTpl(d.background) } } },
-      { name: "", type: "grid", schema: [anim("icon_animation"), anim("card_animation")] },
+      { name: "", type: "grid", schema: [f.anim("icon_animation"), f.anim("card_animation")] },
     ] },
-    { name: "actions", type: "expandable", flatten: true, title: t("s_actions"), icon: "mdi:gesture-tap", schema: [
-      act("tap_action", "more-info"), act("hold_action", "more-info"),
-      act("double_tap_action", "none"), act("icon_tap_action", "none"),
+    { name: "actions", type: "expandable", flatten: true, title: f.t("s_actions"), icon: "mdi:gesture-tap", schema: [
+      f.act("tap_action", "more-info"), f.act("hold_action", "more-info"),
+      f.act("double_tap_action", "none"), f.act("icon_tap_action", "none"),
     ] },
   ];
 }
-class EbTemplateCardEditor extends HTMLElement {
+function badgeSchema(d, hass) {
+  const f = fields(d, hass);
+  return [
+    { name: "entity", selector: { entity: {} } },
+    { name: "", type: "grid", schema: [
+      { ...f.tplOr("icon", { icon: {} }), context: { icon_entity: "entity" } },
+      f.tplOr("color", { ui_color: {} }),
+    ] },
+    { name: "name", selector: { text: {} } },
+    { name: "texts", type: "expandable", flatten: true, title: f.t("s_texts"), icon: "mdi:text-short", schema: [
+      { name: "", type: "grid", schema: [
+        { name: "label_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
+        { name: "content_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
+      ] },
+      { name: "label", selector: { text: { multiline: true } } },
+      { name: "content", selector: { text: { multiline: true } } },
+    ] },
+    { name: "look", type: "expandable", flatten: true, title: f.t("s_look"), icon: "mdi:palette", schema: [
+      f.iconType,
+      { name: "picture", selector: { text: { multiline: isTpl(d.picture) } } },
+      { name: "", type: "grid", schema: [f.anim("animation"), f.anim("icon_animation")] },
+    ] },
+    { name: "actions", type: "expandable", flatten: true, title: f.t("s_actions"), icon: "mdi:gesture-tap", schema: [
+      f.act("tap_action", "more-info"), f.act("hold_action", "more-info"), f.act("double_tap_action", "none"),
+    ] },
+  ];
+}
+// Form fields <-> config keys (layout <-> vertical, color <-> icon_color; icon_type "icon" = key absent)
+function cfgToForm(c) {
+  const d = { ...c };
+  if (d.color === undefined && c.icon_color !== undefined) d.color = c.icon_color;
+  d.icon_type = c.icon_type || "icon";
+  return d;
+}
+class EbEditorBase extends HTMLElement {
   setConfig(config) { this._config = { ...config }; this._draw(); }
   set hass(hass) { this._hass = hass; if (this._form) this._form.hass = hass; }
+  _toForm(c) { return cfgToForm(c); }
   _draw() {
     if (!this._form) {
       this._form = document.createElement("ha-form");
@@ -326,15 +511,15 @@ class EbTemplateCardEditor extends HTMLElement {
       this._form.addEventListener("value-changed", (e) => this._changed(e));
       this.appendChild(this._form);
     }
-    const d = cfgToForm(this._config);
+    const d = this._toForm(this._config);
     this._form.hass = this._hass;
     this._form.data = d;
-    const sc = edSchema(d, this._hass), key = JSON.stringify(sc);
+    const sc = this._schema(d, this._hass), key = JSON.stringify(sc);
     if (key !== this._schemaKey) { this._schemaKey = key; this._form.schema = sc; } // do not re-render while typing
   }
   _changed(ev) {
     ev.stopPropagation();
-    const old = cfgToForm(this._config), nd = ev.detail.value || {};
+    const old = this._toForm(this._config), nd = ev.detail.value || {};
     const c = { ...this._config };
     const empty = (v) => v === undefined || v === null || v === "";
     const keys = new Set([...Object.keys(old), ...Object.keys(nd)]);
@@ -342,33 +527,44 @@ class EbTemplateCardEditor extends HTMLElement {
       if (JSON.stringify(old[k]) === JSON.stringify(nd[k])) continue; // write back only the fields actually changed
       const v = nd[k];
       if (k === "layout") { delete c.vertical; c.layout = v || "vertical"; continue; }
-      if (k === "hide_icon") { if (v) c.icon_type = "none"; else delete c.icon_type; continue; }
+      if (k === "icon_type") { if (v && v !== "icon") c.icon_type = v; else delete c.icon_type; continue; }
       if (k === "color") delete c.icon_color;
       if (empty(v) || v === false || (k.endsWith("_info") && v === "none" && c[k] === undefined)) delete c[k];
       else c[k] = v;
     }
-    if (c.icon_size !== undefined && !Number(c.icon_size)) delete c.icon_size;
+    for (const k of ["icon_size", "primary_font_size", "secondary_font_size"]) if (c[k] !== undefined && !Number(c[k])) delete c[k];
     this._config = c;
     this._draw();
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: c }, bubbles: true, composed: true }));
   }
 }
+class EbTemplateCardEditor extends EbEditorBase {
+  _toForm(c) { const d = cfgToForm(c); d.layout = c.layout || (c.vertical === false ? "horizontal" : "vertical"); return d; }
+  _schema(d, hass) { return cardSchema(d, hass); }
+}
+class EbTemplateBadgeEditor extends EbEditorBase {
+  _schema(d, hass) { return badgeSchema(d, hass); }
+}
 if (!customElements.get("eb-template-card-editor")) customElements.define("eb-template-card-editor", EbTemplateCardEditor);
-EbTemplateCard.getConfigElement = async function () {
-  // ha-form and its selectors (entity, icon, action) are lazy-loaded: the built-in tile editor pulls them in.
-  if (!customElements.get("ha-form") || !customElements.get("hui-action-editor")) {
-    try {
-      const helpers = await window.loadCardHelpers();
-      const tile = await helpers.createCardElement({ type: "tile", entity: "sun.sun" });
-      if (tile && tile.constructor.getConfigElement) await tile.constructor.getConfigElement();
-    } catch (e) { console.warn("eb-template-card: editor preload", e); }
-  }
-  return document.createElement("eb-template-card-editor");
-};
-EbTemplateCard.getStubConfig = function (hass) {
-  const ent = Object.keys(hass.states).find((e) => e.startsWith("sensor.")) || "";
-  return { entity: ent, primary_info: "name", secondary_info: "state" };
-};
+if (!customElements.get("eb-template-badge-editor")) customElements.define("eb-template-badge-editor", EbTemplateBadgeEditor);
+// ha-form and its selectors (entity, icon, action) are lazy-loaded: the built-in tile editor pulls them in.
+async function preloadEditor() {
+  if (customElements.get("ha-form") && customElements.get("hui-action-editor")) return;
+  try {
+    const helpers = await window.loadCardHelpers();
+    const tile = await helpers.createCardElement({ type: "tile", entity: "sun.sun" });
+    if (tile && tile.constructor.getConfigElement) await tile.constructor.getConfigElement();
+  } catch (e) { console.warn("eb-template-card: editor preload", e); }
+}
+const firstSensor = (hass) => Object.keys(hass.states).find((e) => e.startsWith("sensor.")) || "";
+EbTemplateCard.getConfigElement = async function () { await preloadEditor(); return document.createElement("eb-template-card-editor"); };
+EbTemplateCard.getStubConfig = (hass) => ({ entity: firstSensor(hass), primary_info: "name", secondary_info: "state" });
+EbTemplateBadge.getConfigElement = async function () { await preloadEditor(); return document.createElement("eb-template-badge-editor"); };
+EbTemplateBadge.getStubConfig = (hass) => ({ entity: firstSensor(hass), label_info: "name" });
 if (!customElements.get("eb-template-card")) customElements.define("eb-template-card", EbTemplateCard);
+if (!customElements.get("eb-template-badge")) customElements.define("eb-template-badge", EbTemplateBadge);
+const HU = lang() === "hu";
 window.customCards = window.customCards || [];
-window.customCards.push({ type: "eb-template-card", name: "EB template card", preview: true, description: lang() === "hu" ? "Ikon, szín, szöveg, háttér és animáció Jinja-sablonból vagy az entitás állapotából" : "Icon, color, text, background and animation from Jinja templates or entity state" });
+window.customCards.push({ type: "eb-template-card", name: "EB template card", preview: true, description: HU ? "Ikon, szín, szöveg, háttér és animáció Jinja-sablonból vagy az entitás állapotából" : "Icon, color, text, background and animation from Jinja templates or entity state" });
+window.customBadges = window.customBadges || [];
+window.customBadges.push({ type: "eb-template-badge", name: "EB template badge", preview: true, description: HU ? "Jelvény sablonos ikonnal, színnel, címkével, tartalommal és animációval" : "Badge with templated icon, color, label, content and animation" });
