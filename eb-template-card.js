@@ -1,9 +1,10 @@
-// eb-template-card v1.6.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
+// eb-template-card v1.7.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
 // CARD
-// Templatable (Jinja) options: icon, color, primary, secondary, background, picture, icon_animation, card_animation
+// Templatable (Jinja) options: icon, color, primary, secondary, background, picture, icon_animation, card_animation,
+//   primary_color, secondary_color, icon_background_color, border_color
 //   Template variables: entity (the entity id), config (the card configuration), stats (see statistics)
 // Long-term statistics (optional): statistics: { <name>: { entity | statistic_id, period, stat_type, offset } }
 //   period: day | week | month | year (calendar period, default day), stat_type: change (default) | max | min | mean,
@@ -19,17 +20,27 @@
 //   badge_icon / badge_color (templatable small badge on the icon, e.g. a person's home state),
 //   icon_color (legacy name of color), transparent (no background, border, shadow),
 //   primary_font_size / secondary_font_size (px), multiline_secondary (secondary line may wrap)
+//   primary_color / secondary_color (text color; default: theme), primary_bold / primary_italic,
+//   secondary_bold / secondary_italic, text_align: left | center | right,
+//   icon_background_color (circle color; implies icon_background), icon_shape: circle | rounded | square,
+//   border_color (card border), border_radius (px; 0 = square corners, empty = theme)
+//   decimal_comma: shows decimal numbers in the texts with a comma (22.5 -> 22,5)
 // Actions: tap_action, hold_action, double_tap_action, icon_tap_action:
 //   navigate | more-info | toggle | perform-action (call-service) | url | none; confirmation supported
 // Animations: spin, shake, pulse, glow, breathe, blink (empty or "none" = off)
 //
 // BADGE (replaces the Mushroom template badge and card-mod on entity badges)
-// Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation; statistics as on the card
+// Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation,
+//   label_color, content_color, background, border_color; statistics as on the card
+// Text style: label_bold / label_italic, content_bold / content_italic; decimal_comma as on the card
+// icon_shape (for a picture): circle | rounded | square
 // Entity-based: name, label_info / content_info (as *_info above; default: no label, content = state)
 // icon_type: icon | entity-picture | none; actions: tap_action, hold_action, double_tap_action
 // Without a color, the icon follows the entity's state color, like the built-in entity badge.
 //
-// Visual editor: English or Hungarian, following the Home Assistant language.
+// Colors: HA color name, #hex (#RRGGBBAA for transparency), rgb()/rgba(), hsl(), var(--x); templates too.
+// Visual editor: follows the Home Assistant language. Own labels in English and Hungarian; for other
+//   languages the common fields use Home Assistant's own translations, the rest falls back to English.
 // Visibility: the built-in Home Assistant "visibility" option works on both.
 const ANIMS = {
   spin: "eb-spin 2s linear infinite",
@@ -148,6 +159,18 @@ class EbBase extends HTMLElement {
     return `var(--${c}-color, ${c})`;
   }
   _anim(name) { return ANIMS[(name || "").toLowerCase()] || "none"; }
+  // Text line: content (decimal comma if asked), color, bold, italic, font size
+  _text(el, text, color, bold, italic, size) {
+    el.textContent = this._config.decimal_comma ? decComma(text) : text;
+    el.style.color = color ? this._color(color) : "";
+    el.style.fontWeight = bold ? "700" : "";
+    el.style.fontStyle = italic ? "italic" : "";
+    fontSize(el, size);
+  }
+  // Icon container corner: circle (default), rounded, square
+  _shape() { return { rounded: "25%", square: "0" }[this._config.icon_shape] || "50%"; }
+  // Border in the given color; at least 1px even if the theme hides card borders
+  _border(color) { return color ? `max(1px, var(--ha-card-border-width, 1px)) solid ${this._color(color)}` : ""; }
   // The theme's state color of an entity (as the built-in badge and tile use it)
   _stateColor(st) {
     if (!st) return this._color("");
@@ -233,7 +256,10 @@ class EbBase extends HTMLElement {
 }
 
 class EbTemplateCard extends EbBase {
-  static get TPL_KEYS() { return ["icon", "color", "primary", "secondary", "background", "picture", "badge_icon", "badge_color", "icon_animation", "card_animation"]; }
+  static get TPL_KEYS() {
+    return ["icon", "color", "primary", "secondary", "background", "picture", "badge_icon", "badge_color", "icon_animation", "card_animation",
+      "primary_color", "secondary_color", "icon_background_color", "border_color"];
+  }
   setConfig(config) {
     if (!config) throw new Error("Missing configuration");
     const c = { ...config };
@@ -260,7 +286,8 @@ class EbTemplateCard extends EbBase {
         ha-card.t { background: none; box-shadow: none; border: none; }
         .wrap { display: flex; height: 100%; padding: 10px; gap: 10px; box-sizing: border-box; align-items: center; }
         .wrap.v { flex-direction: column; justify-content: space-between; text-align: center; gap: 10px; padding: 13px 10px 12px; }
-        .icon { display: flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; overflow: hidden; }
+        .icon { display: flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; }
+        .icon.clip { overflow: hidden; }
         .icon[hidden], [hidden] { display: none !important; }
         .pic { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
         .iw { position: relative; display: flex; flex: none; }
@@ -293,6 +320,9 @@ class EbTemplateCard extends EbBase {
     card.classList.toggle("t", !!c.transparent);
     card.style.background = v.background ? (CSS_COLOR.test(v.background) ? v.background : `var(--${v.background}-color, ${v.background})`) : "";
     card.style.animation = this._anim(v.card_animation);
+    card.style.border = this._border(v.border_color);
+    const rad = c.border_radius === "" || c.border_radius === null || c.border_radius === undefined ? NaN : Number(c.border_radius);
+    card.style.borderRadius = rad >= 0 ? `${rad}px` : "";
     root.querySelector(".wrap").classList.toggle("v", !!c.vertical);
     // Icon: picture, template/fixed icon, otherwise the entity's own (state-dependent) icon
     const box = root.querySelector(".icon");
@@ -311,9 +341,14 @@ class EbTemplateCard extends EbBase {
     const bdg = root.querySelector(".bdg");
     bdg.hidden = !bIcon;
     if (bIcon) { bdg.querySelector("ha-icon").icon = bIcon; bdg.style.background = this._color(v.badge_icon ? (v.badge_color || "primary") : "orange"); }
-    const shape = c.icon_background || pic ? Math.max(size + 12, 36) : size;
+    const ibc = v.icon_background_color;
+    const circle = !!(c.icon_background || ibc);
+    const shape = circle || pic ? Math.max(size + 12, 36) : size;
     box.style.width = box.style.height = `${shape}px`;
-    box.style.background = c.icon_background && !pic ? `color-mix(in srgb, ${col} 20%, transparent)` : "none";
+    box.style.background = circle && !pic ? (ibc ? this._color(ibc) : `color-mix(in srgb, ${col} 20%, transparent)`) : "none";
+    // Only a background or a picture is clipped to the shape: a bare icon (and its animation) is never cut off
+    box.classList.toggle("clip", circle || !!pic);
+    box.style.borderRadius = img.style.borderRadius = this._shape();
     img.hidden = !pic;
     if (pic && img.getAttribute("src") !== pic) img.setAttribute("src", pic);
     ic.hidden = !!pic || useState; sic.hidden = !!pic || !useState;
@@ -327,13 +362,14 @@ class EbTemplateCard extends EbBase {
     const prim = c.primary !== undefined ? (v.primary || "") : this._info(c.primary_info, st);
     const sec = c.secondary !== undefined ? (v.secondary || "") : this._info(c.secondary_info, st);
     const p = root.querySelector(".p"), s = root.querySelector(".s");
-    p.textContent = prim;
-    s.textContent = sec;
+    this._text(p, prim, v.primary_color, c.primary_bold, c.primary_italic, c.primary_font_size);
+    this._text(s, sec, v.secondary_color, c.secondary_bold, c.secondary_italic, c.secondary_font_size);
     s.classList.toggle("ml", !!c.multiline_secondary);
-    fontSize(p, c.primary_font_size);
-    fontSize(s, c.secondary_font_size);
+    root.querySelector(".txt").style.textAlign = ["left", "center", "right"].includes(c.text_align) ? c.text_align : "";
   }
 }
+// 22.5 -> 22,5 (only plain decimal numbers: not 1.6.0, not 192.168.1.1)
+function decComma(t) { return String(t).replace(/(^|[^\d.])(-?\d+)\.(\d+)(?![\d.])/g, "$1$2,$3"); }
 function fontSize(el, px) {
   const n = Number(px);
   el.style.fontSize = n ? `${n}px` : "";
@@ -342,7 +378,9 @@ function fontSize(el, px) {
 
 // ---- Badge: same look as the built-in entity badge ----
 class EbTemplateBadge extends EbBase {
-  static get TPL_KEYS() { return ["icon", "color", "label", "content", "picture", "animation", "icon_animation"]; }
+  static get TPL_KEYS() {
+    return ["icon", "color", "label", "content", "picture", "animation", "icon_animation", "label_color", "content_color", "background", "border_color"];
+  }
   setConfig(config) {
     if (!config) throw new Error("Missing configuration");
     const c = { ...config };
@@ -386,6 +424,8 @@ class EbTemplateBadge extends EbBase {
     const st = c.entity ? this._hass.states[c.entity] : undefined;
     const b = root.querySelector(".b");
     b.style.animation = this._anim(v.animation);
+    b.style.background = v.background ? (CSS_COLOR.test(v.background) ? v.background : `var(--${v.background}-color, ${v.background})`) : "";
+    b.style.border = this._border(v.border_color);
     const box = root.querySelector(".ic");
     const ic = root.querySelector("ha-icon");
     const sic = root.querySelector("ha-state-icon");
@@ -397,6 +437,7 @@ class EbTemplateBadge extends EbBase {
     box.hidden = !showIcon;
     img.hidden = !pic;
     if (pic && img.getAttribute("src") !== pic) img.setAttribute("src", pic);
+    img.style.borderRadius = this._shape();
     ic.hidden = !!pic || useState; sic.hidden = !!pic || !useState;
     const el = useState ? sic : ic;
     if (useState) { sic.hass = this._hass; sic.stateObj = st; } else if (!pic) { ic.icon = iconName; }
@@ -405,8 +446,8 @@ class EbTemplateBadge extends EbBase {
     // Texts: templates win; otherwise label_info (default none) and content_info (default state)
     const label = c.label !== undefined ? (v.label || "") : this._info(c.label_info, st);
     const content = c.content !== undefined ? (v.content || "") : this._info(c.content_info || "state", st);
-    root.querySelector(".l").textContent = label;
-    root.querySelector(".c").textContent = content;
+    this._text(root.querySelector(".l"), label, v.label_color, c.label_bold, c.label_italic);
+    this._text(root.querySelector(".c"), content, v.content_color, c.content_bold, c.content_italic);
     const hasText = !!(label || content);
     b.classList.toggle("hi", showIcon && hasText);
     b.classList.toggle("only", showIcon && !hasText);
@@ -424,12 +465,12 @@ const I18N = {
     picture: "Picture (URL or template)", badge_icon: "Icon badge", badge_color: "Icon badge color",
     h_badge_icon: "Small badge on the icon, e.g. {{ 'mdi:home' if is_state(entity, 'home') else '' }}",
     primary_font_size: "Primary font size (px)", secondary_font_size: "Secondary font size (px)",
-    transparent: "Transparent (no border or background)", background: "Card background (template or color)",
+    transparent: "Transparent (no border or background)", background: "Background (template or color)",
     icon_animation: "Icon animation", card_animation: "Card animation", animation: "Badge animation",
     label: "Label template", content: "Content template", label_info: "Label (from entity)", content_info: "Content (from entity)",
     tap_action: "Tap action", hold_action: "Hold action", double_tap_action: "Double tap action", icon_tap_action: "Icon tap action",
     h_icon: "mdi:… or a Jinja template ({{ … }}); empty = the entity's own icon",
-    h_color: "HA color name, #hex or a Jinja template",
+    h_color: "HA color name, #hex, rgba() or a Jinja template",
     h_primary: "If set, this wins over “Primary line (from entity)”",
     h_secondary: "If set, this wins over “Secondary line (from entity)”",
     h_label: "If set, this wins over “Label (from entity)”",
@@ -439,11 +480,29 @@ const I18N = {
     h_icon_animation: "Pick one, or a template returning spin / shake / pulse / glow / breathe / blink",
     h_card_animation: "Pick one, or a template",
     h_animation: "Pick one, or a template (e.g. blink while the door is open)",
-    s_texts: "Texts", s_look: "Appearance", s_actions: "Actions",
+    s_texts: "Texts", s_actions: "Actions",
     o_none: "None", o_name: "Name", o_state: "State", o_last_changed: "Last changed", o_last_updated: "Last updated",
     o_vertical: "Vertical", o_horizontal: "Horizontal", o_icon: "Icon", o_entity_picture: "Entity picture", o_hidden: "No icon",
     s_stats: "Statistics", statistics: "Long-term statistics (YAML)",
     h_statistics: "e.g. today: { entity: sensor.energy, period: day } → {{ stats.today }} in templates; period: day / week / month / year, stat_type: change / max / min / mean",
+    primary_color: "Primary text color", secondary_color: "Secondary text color",
+    primary_bold: "Primary line bold", primary_italic: "Primary line italic",
+    secondary_bold: "Secondary line bold", secondary_italic: "Secondary line italic",
+    label_color: "Label color", content_color: "Content color",
+    label_bold: "Label bold", label_italic: "Label italic", content_bold: "Content bold", content_italic: "Content italic",
+    text_align: "Text alignment", o_default: "Default", o_left: "Left", o_center: "Center", o_right: "Right",
+    decimal_comma: "Decimal comma (22.5 → 22,5)",
+    h_decimal_comma: "A template that returns only a number is turned into a number by Home Assistant (4.20 → 4.2); for fixed decimals format it in the template, e.g. {{ '%.2f' | format(x) | replace('.', ',') }}",
+    icon_background_color: "Icon background color", border_color: "Border color",
+    h_icon_background_color: "Empty = the icon color, faded; a color turns the icon background on",
+    h_border_color: "Empty = theme border; e.g. red, #ff000080, or a template",
+    h_primary_color: "Empty = theme color; HA color name, #hex (#RRGGBBAA = with transparency), rgba() or a template",
+    h_secondary_color: "Empty = theme color; HA color name, #hex (#RRGGBBAA = with transparency), rgba() or a template",
+    h_label_color: "Empty = theme color; HA color name, #hex, rgba() or a template",
+    h_content_color: "Empty = theme color; HA color name, #hex, rgba() or a template",
+    icon_shape: "Icon shape", o_circle: "Circle", o_rounded: "Rounded square", o_square: "Square",
+    border_radius: "Corner radius (px)", h_border_radius: "0 = square corners; empty = theme",
+    s_style: "Text style", s_icon: "Icon", s_card: "Card", s_badge: "Badge", s_anim: "Animation",
   },
   hu: {
     entity: "Entitás", name: "Név", icon: "Ikon", color: "Szín",
@@ -453,12 +512,12 @@ const I18N = {
     picture: "Kép (URL vagy sablon)", badge_icon: "Ikonjelvény", badge_color: "Ikonjelvény színe",
     h_badge_icon: "Kis jelvény az ikonon, pl. {{ 'mdi:home' if is_state(entity, 'home') else '' }}",
     primary_font_size: "Első sor betűmérete (px)", secondary_font_size: "Második sor betűmérete (px)",
-    transparent: "Átlátszó (keret és háttér nélkül)", background: "Kártyaháttér (sablon vagy szín)",
+    transparent: "Átlátszó (keret és háttér nélkül)", background: "Háttér (sablon vagy szín)",
     icon_animation: "Ikonanimáció", card_animation: "Kártyaanimáció", animation: "Jelvényanimáció",
     label: "Címke sablon", content: "Tartalom sablon", label_info: "Címke (entitásból)", content_info: "Tartalom (entitásból)",
     tap_action: "Koppintás", hold_action: "Hosszú nyomás", double_tap_action: "Dupla koppintás", icon_tap_action: "Koppintás az ikonra",
     h_icon: "mdi:… vagy Jinja-sablon ({{ … }}); üresen az entitás saját ikonja",
-    h_color: "HA-színnév, #hex vagy Jinja-sablon",
+    h_color: "HA-színnév, #hex, rgba() vagy Jinja-sablon",
     h_primary: "Ha kitöltöd, ez az erősebb az „Első sor (entitásból)” beállításnál",
     h_secondary: "Ha kitöltöd, ez az erősebb a „Második sor (entitásból)” beállításnál",
     h_label: "Ha kitöltöd, ez az erősebb a „Címke (entitásból)” beállításnál",
@@ -468,18 +527,48 @@ const I18N = {
     h_icon_animation: "Választható, vagy sablon, ami spin / shake / pulse / glow / breathe / blink értéket ad",
     h_card_animation: "Választható, vagy sablon",
     h_animation: "Választható, vagy sablon (pl. villogás, amíg nyitva van)",
-    s_texts: "Szövegek", s_look: "Megjelenés", s_actions: "Műveletek",
+    s_texts: "Szövegek", s_actions: "Műveletek",
     o_none: "Nincs", o_name: "Név", o_state: "Állapot", o_last_changed: "Utolsó változás", o_last_updated: "Utolsó frissítés",
     o_vertical: "Álló", o_horizontal: "Fekvő", o_icon: "Ikon", o_entity_picture: "Az entitás képe", o_hidden: "Ikon nélkül",
     s_stats: "Statisztika", statistics: "Hosszú távú statisztika (YAML)",
     h_statistics: "Pl. ma: { entity: sensor.energia, period: day } → a sablonokban {{ stats.ma }}; period: day / week / month / year, stat_type: change / max / min / mean",
+    primary_color: "Első sor színe", secondary_color: "Második sor színe",
+    primary_bold: "Első sor félkövér", primary_italic: "Első sor dőlt",
+    secondary_bold: "Második sor félkövér", secondary_italic: "Második sor dőlt",
+    label_color: "Címke színe", content_color: "Tartalom színe",
+    label_bold: "Címke félkövér", label_italic: "Címke dőlt", content_bold: "Tartalom félkövér", content_italic: "Tartalom dőlt",
+    text_align: "Szöveg igazítása", o_default: "Alapértelmezett", o_left: "Balra", o_center: "Középre", o_right: "Jobbra",
+    decimal_comma: "Tizedesvessző (22.5 → 22,5)",
+    h_decimal_comma: "A csak számot adó sablont a Home Assistant számmá alakítja (4.20 → 4.2); fix tizedesjegyhez a sablonban formázd, pl. {{ '%.2f' | format(x) | replace('.', ',') }}",
+    icon_background_color: "Ikonháttér színe", border_color: "Keret színe",
+    h_icon_background_color: "Üresen az ikon színe halványítva; színt választva az ikonháttér bekapcsol",
+    h_border_color: "Üresen a téma kerete; pl. red, #ff000080 vagy sablon",
+    h_primary_color: "Üresen a téma színe; HA-színnév, #hex (#RRGGBBAA = átlátszósággal), rgba() vagy sablon",
+    h_secondary_color: "Üresen a téma színe; HA-színnév, #hex (#RRGGBBAA = átlátszósággal), rgba() vagy sablon",
+    h_label_color: "Üresen a téma színe; HA-színnév, #hex, rgba() vagy sablon",
+    h_content_color: "Üresen a téma színe; HA-színnév, #hex, rgba() vagy sablon",
+    icon_shape: "Ikon alakja", o_circle: "Kör", o_rounded: "Lekerekített négyzet", o_square: "Négyzet",
+    border_radius: "Sarok lekerekítése (px)", h_border_radius: "0 = szögletes sarkok; üresen a téma értéke",
+    s_style: "Szövegstílus", s_icon: "Ikon", s_card: "Kártya", s_badge: "Jelvény", s_anim: "Animáció",
   },
 };
-const lang = (hass) => {
-  const l = (hass && (hass.locale?.language || hass.language)) || localStorage.getItem("selectedLanguage")?.replace(/"/g, "") || navigator.language || "en";
-  return String(l).toLowerCase().startsWith("hu") ? "hu" : "en";
+// The Home Assistant language code, e.g. "hu", "de", "pt-BR"
+const haLang = (hass) => String((hass && (hass.locale?.language || hass.language)) || localStorage.getItem("selectedLanguage")?.replace(/"/g, "") || navigator.language || "en");
+const lang = (hass) => { const l = haLang(hass).toLowerCase().split("-")[0]; return I18N[l] ? l : "en"; };
+// Common fields: Home Assistant's own translation is used for languages this card has no table for
+const HA_KEYS = {
+  entity: "ui.panel.lovelace.editor.card.generic.entity", name: "ui.panel.lovelace.editor.card.generic.name",
+  icon: "ui.panel.lovelace.editor.card.generic.icon", color: "ui.panel.lovelace.editor.card.tile.color",
+  tap_action: "ui.panel.lovelace.editor.card.generic.tap_action", hold_action: "ui.panel.lovelace.editor.card.generic.hold_action",
+  double_tap_action: "ui.panel.lovelace.editor.card.generic.double_tap_action", icon_tap_action: "ui.panel.lovelace.editor.card.generic.icon_tap_action",
+  s_actions: "ui.panel.lovelace.editor.card.generic.interactions",
 };
-const tr = (hass, key) => I18N[lang(hass)][key] ?? I18N.en[key] ?? key;
+const tr = (hass, key) => {
+  const own = I18N[haLang(hass).toLowerCase().split("-")[0]];
+  if (own && own[key] !== undefined) return own[key];
+  const ha = HA_KEYS[key] && hass && hass.localize ? hass.localize(HA_KEYS[key]) : "";
+  return ha || I18N.en[key] || key;
+};
 const ACTIONS = ["more-info", "toggle", "navigate", "url", "perform-action", "none"];
 // Shared schema pieces
 const fields = (d, hass) => {
@@ -495,6 +584,11 @@ const fields = (d, hass) => {
     iconType: { name: "icon_type", selector: { select: { mode: "dropdown", options: [
       { value: "icon", label: t("o_icon") }, { value: "entity-picture", label: t("o_entity_picture") }, { value: "none", label: t("o_hidden") }] } } },
     px: (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box", unit_of_measurement: "px" } } }),
+    bool: (name) => ({ name, selector: { boolean: {} } }),
+    shape: { name: "icon_shape", selector: { select: { mode: "dropdown", options: ["circle", "rounded", "square"].map((v) => ({ value: v, label: t("o_" + v) })) } } },
+    // Section names get a suffix, so they never collide with a field name (e.g. "icon") in labels or helpers
+    sec: (name, icon, schema) => ({ name: name + "_section", type: "expandable", flatten: true, title: t("s_" + name), icon, schema }),
+    col: (name) => (isTpl(d[name]) ? { name, selector: { text: { multiline: true } } } : { name, selector: { ui_color: {} } }),
     stats: { name: "stats", type: "expandable", flatten: true, title: t("s_stats"), icon: "mdi:chart-line", schema: [
       { name: "statistics", selector: { object: {} } }] },
   };
@@ -508,36 +602,45 @@ function cardSchema(d, hass) {
       f.tplOr("color", { ui_color: {} }),
     ] },
     { name: "name", selector: { text: {} } },
-    { name: "texts", type: "expandable", flatten: true, title: f.t("s_texts"), icon: "mdi:text-short", schema: [
+    f.sec("texts", "mdi:text-short", [
       { name: "", type: "grid", schema: [
         { name: "primary_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
         { name: "secondary_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
       ] },
       { name: "primary", selector: { text: { multiline: true } } },
       { name: "secondary", selector: { text: { multiline: true } } },
-      { name: "", type: "grid", schema: [f.px("primary_font_size", 8, 48), f.px("secondary_font_size", 8, 48)] },
-      { name: "multiline_secondary", selector: { boolean: {} } },
-    ] },
-    { name: "look", type: "expandable", flatten: true, title: f.t("s_look"), icon: "mdi:palette", schema: [
-      { name: "", type: "grid", schema: [
-        { name: "layout", selector: { select: { mode: "dropdown", options: [
-          { value: "vertical", label: f.t("o_vertical") }, { value: "horizontal", label: f.t("o_horizontal") }] } } },
-        f.px("icon_size", 12, 96),
-      ] },
+      f.bool("multiline_secondary"),
+    ]),
+    f.sec("style", "mdi:format-text", [
+      { name: "", type: "grid", schema: [f.px("primary_font_size", 8, 48), f.col("primary_color")] },
+      f.bool("primary_bold"), f.bool("primary_italic"),
+      { name: "", type: "grid", schema: [f.px("secondary_font_size", 8, 48), f.col("secondary_color")] },
+      f.bool("secondary_bold"), f.bool("secondary_italic"),
+      { name: "text_align", selector: { select: { mode: "dropdown", options: ["", "left", "center", "right"].map((v) => ({ value: v, label: f.t("o_" + (v || "default")) })) } } },
+      f.bool("decimal_comma"),
+    ]),
+    f.sec("icon", "mdi:emoticon-outline", [
       f.iconType,
+      { name: "", type: "grid", schema: [f.px("icon_size", 12, 96), f.shape] },
       { name: "picture", selector: { text: { multiline: isTpl(d.picture) } } },
+      f.bool("icon_background"),
+      f.col("icon_background_color"),
       { name: "", type: "grid", schema: [f.tplOr("badge_icon", { icon: {} }), f.tplOr("badge_color", { ui_color: {} })] },
-      { name: "", type: "grid", schema: [
-        { name: "icon_background", selector: { boolean: {} } },
-        { name: "transparent", selector: { boolean: {} } },
-      ] },
+    ]),
+    f.sec("card", "mdi:card-outline", [
+      { name: "layout", selector: { select: { mode: "dropdown", options: [
+        { value: "vertical", label: f.t("o_vertical") }, { value: "horizontal", label: f.t("o_horizontal") }] } } },
+      f.bool("transparent"),
       { name: "background", selector: { text: { multiline: isTpl(d.background) } } },
+      { name: "", type: "grid", schema: [f.col("border_color"), f.px("border_radius", 0, 64)] },
+    ]),
+    f.sec("anim", "mdi:animation-play-outline", [
       { name: "", type: "grid", schema: [f.anim("icon_animation"), f.anim("card_animation")] },
-    ] },
-    { name: "actions", type: "expandable", flatten: true, title: f.t("s_actions"), icon: "mdi:gesture-tap", schema: [
+    ]),
+    f.sec("actions", "mdi:gesture-tap", [
       f.act("tap_action", "more-info"), f.act("hold_action", "more-info"),
       f.act("double_tap_action", "none"), f.act("icon_tap_action", "none"),
-    ] },
+    ]),
     f.stats,
   ];
 }
@@ -550,22 +653,34 @@ function badgeSchema(d, hass) {
       f.tplOr("color", { ui_color: {} }),
     ] },
     { name: "name", selector: { text: {} } },
-    { name: "texts", type: "expandable", flatten: true, title: f.t("s_texts"), icon: "mdi:text-short", schema: [
+    f.sec("texts", "mdi:text-short", [
       { name: "", type: "grid", schema: [
         { name: "label_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
         { name: "content_info", selector: { select: { mode: "dropdown", options: f.INFO_OPTS } } },
       ] },
       { name: "label", selector: { text: { multiline: true } } },
       { name: "content", selector: { text: { multiline: true } } },
-    ] },
-    { name: "look", type: "expandable", flatten: true, title: f.t("s_look"), icon: "mdi:palette", schema: [
+    ]),
+    f.sec("style", "mdi:format-text", [
+      f.col("label_color"), f.bool("label_bold"), f.bool("label_italic"),
+      f.col("content_color"), f.bool("content_bold"), f.bool("content_italic"),
+      f.bool("decimal_comma"),
+    ]),
+    f.sec("icon", "mdi:emoticon-outline", [
       f.iconType,
       { name: "picture", selector: { text: { multiline: isTpl(d.picture) } } },
+      f.shape,
+    ]),
+    f.sec("badge", "mdi:card-outline", [
+      { name: "background", selector: { text: { multiline: isTpl(d.background) } } },
+      f.col("border_color"),
+    ]),
+    f.sec("anim", "mdi:animation-play-outline", [
       { name: "", type: "grid", schema: [f.anim("animation"), f.anim("icon_animation")] },
-    ] },
-    { name: "actions", type: "expandable", flatten: true, title: f.t("s_actions"), icon: "mdi:gesture-tap", schema: [
+    ]),
+    f.sec("actions", "mdi:gesture-tap", [
       f.act("tap_action", "more-info"), f.act("hold_action", "more-info"), f.act("double_tap_action", "none"),
-    ] },
+    ]),
     f.stats,
   ];
 }
@@ -574,6 +689,7 @@ function cfgToForm(c) {
   const d = { ...c };
   if (d.color === undefined && c.icon_color !== undefined) d.color = c.icon_color;
   d.icon_type = c.icon_type || "icon";
+  d.icon_shape = c.icon_shape || "circle";
   return d;
 }
 class EbEditorBase extends HTMLElement {
@@ -584,7 +700,7 @@ class EbEditorBase extends HTMLElement {
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (s) => tr(this._hass, s.name);
-      this._form.computeHelper = (s) => I18N[lang(this._hass)]["h_" + s.name];
+      this._form.computeHelper = (s) => I18N[lang(this._hass)]["h_" + s.name] ?? I18N.en["h_" + s.name];
       this._form.addEventListener("value-changed", (e) => this._changed(e));
       this.appendChild(this._form);
     }
@@ -605,6 +721,7 @@ class EbEditorBase extends HTMLElement {
       const v = nd[k];
       if (k === "layout") { delete c.vertical; c.layout = v || "vertical"; continue; }
       if (k === "icon_type") { if (v && v !== "icon") c.icon_type = v; else delete c.icon_type; continue; }
+      if (k === "icon_shape") { if (v && v !== "circle") c.icon_shape = v; else delete c.icon_shape; continue; }
       if (k === "color") delete c.icon_color;
       if (empty(v) || v === false || (k === "statistics" && (typeof v !== "object" || !Object.keys(v).length)) || (k.endsWith("_info") && v === "none" && c[k] === undefined)) delete c[k];
       else c[k] = v;
@@ -635,7 +752,7 @@ async function preloadEditor() {
 }
 const firstSensor = (hass) => Object.keys(hass.states).find((e) => e.startsWith("sensor.")) || "";
 EbTemplateCard.getConfigElement = async function () { await preloadEditor(); return document.createElement("eb-template-card-editor"); };
-EbTemplateCard.getStubConfig = (hass) => ({ entity: firstSensor(hass), primary_info: "name", secondary_info: "state" });
+EbTemplateCard.getStubConfig = (hass) => ({ entity: firstSensor(hass), layout: "horizontal", icon_background: true, primary_info: "name", secondary_info: "state" });
 EbTemplateBadge.getConfigElement = async function () { await preloadEditor(); return document.createElement("eb-template-badge-editor"); };
 EbTemplateBadge.getStubConfig = (hass) => ({ entity: firstSensor(hass), label_info: "name" });
 if (!customElements.get("eb-template-card")) customElements.define("eb-template-card", EbTemplateCard);

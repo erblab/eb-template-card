@@ -8,11 +8,11 @@ A dependency-free Home Assistant dashboard card (and view badge) that renders ic
 
 **HACS:** HACS → ⋮ → *Custom repositories* → `https://github.com/erblab/eb-template-card`, category **Dashboard** → download *EB template card*. HACS registers the resource for you.
 
-**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.6.0` (JavaScript module). Bump `?v=` on every update.
+**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.7.0` (JavaScript module). Bump `?v=` on every update.
 
 ## Editing
 
-Add the card from the card picker (*EB template card*) and use the visual editor: entity, icon, color, name; **Texts**, **Appearance** and **Actions** sections. Template fields (anything containing `{`) are shown as plain text boxes; everything is also available in YAML. The editor follows the Home Assistant language (English and Hungarian).
+Add the card from the card picker (*EB template card*) and use the visual editor: entity, icon, color, name; then the **Texts**, **Text style**, **Icon**, **Card**, **Animation**, **Actions** and **Statistics** sections. Template fields (anything containing `{`) are shown as plain text boxes; everything is also available in YAML. The editor follows the Home Assistant language: English and Hungarian labels are built in; for other languages the common fields use Home Assistant's own translations and the rest is shown in English.
 
 ## Example
 
@@ -63,6 +63,14 @@ grid_options:
 | `picture` | templatable image URL shown instead of the icon |
 | `badge_icon`, `badge_color` | templatable small badge on the icon (e.g. a person's home state); color default: primary |
 | `primary_font_size`, `secondary_font_size` | px; default 14 / 12 |
+| `primary_color`, `secondary_color` | templatable text color; default: theme |
+| `primary_bold`, `primary_italic`, `secondary_bold`, `secondary_italic` | `true` / `false` |
+| `text_align` | `left`, `center` or `right`; default: centered when vertical, left when horizontal |
+| `decimal_comma` | show decimal numbers in the texts with a comma (22.5 → 22,5) — see the note below |
+| `icon_shape` | `circle` (default), `rounded` or `square`; applies to the icon background and the picture |
+| `icon_background_color` | templatable icon background color; turns the icon background on (default: the icon color, faded) |
+| `border_color` | templatable card border color (at least 1 px) |
+| `border_radius` | px; `0` = square corners; default: theme |
 | `icon_color` | legacy (Mushroom) name of `color` |
 | `transparent` | no background, border or shadow |
 | `multiline_secondary` | the secondary line may wrap (`\n` too) |
@@ -70,6 +78,10 @@ grid_options:
 | `statistics` | long-term statistics for the templates, see below |
 
 The built-in `visibility` and `grid_options` work as usual. Templates are rendered by Home Assistant (`render_template` subscription), exactly like Mushroom does.
+
+Colors everywhere: a Home Assistant color name (`red`, `amber`, `primary`…), `#hex` (`#RRGGBBAA` for transparency), `rgb()` / `rgba()`, `hsl()` or `var(--x)` — or a template returning one of these.
+
+**`decimal_comma` and numbers:** Home Assistant turns a template that returns only a number into a number, so `{{ '%.2f' | format(x) }}` arrives as `4.2`, not `4.20`. For fixed decimals, keep the formatting in the template: `{{ '%.2f' | format(x) | replace('.', ',') }}`. `decimal_comma` is handy when the number is part of a longer text (`3.14 kWh` → `3,14 kWh`).
 
 ## Long-term statistics
 
@@ -112,13 +124,14 @@ animation: "{{ '' if is_state(entity, 'locked') else 'blink' }}"
 | `animation`, `icon_animation` | templatable; whole badge / icon only: `spin`, `shake`, `pulse`, `glow`, `breathe`, `blink` |
 | `name`, `label_info`, `content_info` | as `*_info` on the card; default: no label, content = state; a `label`/`content` template wins |
 | `icon_type` | `icon`, `entity-picture` or `none` |
+| `label_color`, `content_color` | templatable text colors; default: theme |
+| `label_bold`, `label_italic`, `content_bold`, `content_italic` | `true` / `false` |
+| `background`, `border_color` | templatable badge background and border color |
+| `icon_shape` | shape of a picture: `circle` (default), `rounded`, `square` |
+| `decimal_comma` | as on the card |
 | `tap_action`, `hold_action`, `double_tap_action` | as on the card |
 
 It looks like the built-in entity badge and follows the same theme variables. The built-in `visibility` option works.
-
-### Migrating from Mushroom
-
-Template card: `icon`, `icon_color`, `primary`, `secondary`, actions, `grid_options`, `visibility` carry over as-is; set `vertical: true` explicitly if needed (Mushroom defaults to horizontal). card-mod `--tile-icon-size: 42px` → `icon_size: 42`; card-mod background/animation → `background` / `*_animation`. Entity card: `primary_info`, `secondary_info`, `name`, `layout`, `icon_type` use the same names; a border-removing card-mod → `transparent: true`. Person card: `icon_type: entity-picture`, and for the home/away mark `badge_icon: "{{ 'mdi:home' if is_state(entity, 'home') else 'mdi:home-export-outline' }}"` with `badge_color`. Template card `badge_icon` / `badge_color` carry over as-is. card-mod `--card-primary-font-size` → `primary_font_size`. Template badge: `icon`, `color`, `label`, `content`, `picture`, `entity` and actions carry over as-is; a blinking card-mod on an entity badge → `eb-template-badge` with `animation: blink`.
 
 ---
 
@@ -126,11 +139,13 @@ Template card: `icon`, `icon_color`, `primary`, `secondary`, actions, `grid_opti
 
 Függőség nélküli Home Assistant dashboard-kártya: Jinja-sablonokból vagy az entitás állapotából rajzol ikont, színt, szöveget, hátteret és animációt. A Mushroom template és entity kártya, valamint a card-mod gyakori használatainak (keret-eltüntetés, sablonos háttér, animációk) kiváltására készült, vizuális szerkesztővel. Ugyanez a fájl ad egy sablonos jelvényt is (`custom:eb-template-badge`), a Mushroom template badge helyett.
 
-**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.6.0` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
+**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.7.0` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
 
 **Statisztika (v1.6.0):** a `statistics` kulccsal a kártya maga kéri le a hosszú távú statisztikát (időszak: `day`/`week`/`month`/`year`, típus: `change`/`max`/`min`/`mean`, `offset`), és a sablonokban `{{ stats.<név> }}` néven adja; 5 percenként frissül. Tizedesvesszőhöz: `{{ '%.2f' | format(stats.ma) | replace('.', ',') }}`.
 
-**Szerkesztés:** a kártyaválasztóban „EB template card”; a szerkesztő a HA nyelvét követi (magyar vagy angol). A sablonmezők szövegdobozként jelennek meg; minden a YAML-nézetben is elérhető. A beállítások leírása a fenti táblázatban.
+**Szövegstílus és megjelenés (v1.7.0):** soronkénti szín, félkövér, dőlt, igazítás (`primary_color`, `primary_bold`, `text_align`…), tizedesvessző (`decimal_comma`), ikonalak (`icon_shape`: kör / lekerekített / négyzet), ikonháttér-szín, keretszín, sarok-lekerekítés (`border_radius`); a jelvényen címke- és tartalomszín, háttér, keret. Átlátszó szín: `#RRGGBBAA` vagy `rgba()`. A csak számot adó sablont a Home Assistant számmá alakítja (4.20 → 4.2), ezért fix tizedesjegyhez a formázás a sablonban marad.
+
+**Szerkesztés:** a kártyaválasztóban „EB template card”; a szerkesztő a HA nyelvét követi (magyar és angol saját felirattal, más nyelven az általános mezők a HA fordításából). A sablonmezők szövegdobozként jelennek meg; minden a YAML-nézetben is elérhető. A beállítások leírása a fenti táblázatban.
 
 ## License
 
