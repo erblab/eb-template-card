@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <rect width="1280" height="640" fill="#F5F5FA"/>
+  <g transform="translate(90 170) scale(1.17)">
+  <rect x="16" y="40" width="224" height="176" rx="36" fill="#4F46E5"/>
+  <circle cx="86" cy="128" r="42" fill="#F59E0B"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M78 104 C68 104 70 114 70 120 C70 125 66 128 60 128 C66 128 70 131 70 136 C70 142 68 152 78 152"/>
+    <path d="M94 104 C104 104 102 114 102 120 C102 125 106 128 112 128 C106 128 102 131 102 136 C102 142 104 152 94 152"/>
+  </g>
+  <rect x="146" y="104" width="68" height="16" rx="8" fill="#FFFFFF"/>
+  <rect x="146" y="136" width="44" height="12" rx="6" fill="#FFFFFF" fill-opacity="0.6"/>
+  </g>
+  <text x="440" y="300" font-family="Avenir Next, Arial, sans-serif" font-size="76" font-weight="700" fill="#1F1F2E">EB template card</text>
+  <text x="442" y="365" font-family="Avenir Next, Arial, sans-serif" font-size="31" fill="#5A5A70">Templated card and view badge for Home Assistant</text>
+  <text x="442" y="420" font-family="Avenir Next, Arial, sans-serif" font-size="27" fill="#4F46E5">Dependency-free · visual editor · one file</text>
+</svg>

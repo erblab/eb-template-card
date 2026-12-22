@@ -1,4 +1,4 @@
-// eb-template-card v1.7.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
+// eb-template-card v1.7.0 — a dependency-free template card and badge for Home Assistant
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
@@ -10,7 +10,7 @@
 //   period: day | week | month | year (calendar period, default day), stat_type: change (default) | max | min | mean,
 //   offset: e.g. -1 = the previous period; "<name>: sensor.x" is short for a daily change.
 //   Fetched on load, every 5 minutes and on reconnect; in templates {{ stats.<name> }} (a number, none if no data).
-// Entity-based display (replaces the Mushroom entity card):
+// Entity-based display:
 //   name, primary_info / secondary_info: name | state | last-changed | last-updated | none | <attribute>
 //   (no text by default; a primary/secondary template wins over *_info)
 // Appearance:
@@ -29,7 +29,7 @@
 //   navigate | more-info | toggle | perform-action (call-service) | url | none; confirmation supported
 // Animations: spin, shake, pulse, glow, breathe, blink (empty or "none" = off)
 //
-// BADGE (replaces the Mushroom template badge and card-mod on entity badges)
+// BADGE (templated view badge)
 // Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation,
 //   label_color, content_color, background, border_color; statistics as on the card
 // Text style: label_bold / label_italic, content_bold / content_italic; decimal_comma as on the card
@@ -335,7 +335,7 @@ class EbTemplateCard extends EbBase {
     box.hidden = c.icon_type === "none" || (!pic && !iconName && !st);
     root.querySelector(".iw").hidden = box.hidden;
     root.querySelector(".wrap").classList.toggle("ni", box.hidden);
-    // Icon badge: badge_icon, or a "?" on an unavailable entity (as Mushroom shows it)
+    // Icon badge: badge_icon, or a "?" on an unavailable entity
     const unavail = !!st && st.state === "unavailable";
     const bIcon = v.badge_icon || (unavail ? "mdi:help" : "");
     const bdg = root.querySelector(".bdg");
