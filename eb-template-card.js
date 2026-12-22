@@ -1,10 +1,14 @@
-// eb-template-card v1.5.1 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
+// eb-template-card v1.6.0 — a dependency-free template card and badge for Home Assistant (no Mushroom, no card-mod)
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
 // CARD
 // Templatable (Jinja) options: icon, color, primary, secondary, background, picture, icon_animation, card_animation
-//   Template variables: entity (the entity id), config (the card configuration)
+//   Template variables: entity (the entity id), config (the card configuration), stats (see statistics)
+// Long-term statistics (optional): statistics: { <name>: { entity | statistic_id, period, stat_type, offset } }
+//   period: day | week | month | year (calendar period, default day), stat_type: change (default) | max | min | mean,
+//   offset: e.g. -1 = the previous period; "<name>: sensor.x" is short for a daily change.
+//   Fetched on load, every 5 minutes and on reconnect; in templates {{ stats.<name> }} (a number, none if no data).
 // Entity-based display (replaces the Mushroom entity card):
 //   name, primary_info / secondary_info: name | state | last-changed | last-updated | none | <attribute>
 //   (no text by default; a primary/secondary template wins over *_info)
@@ -20,7 +24,7 @@
 // Animations: spin, shake, pulse, glow, breathe, blink (empty or "none" = off)
 //
 // BADGE (replaces the Mushroom template badge and card-mod on entity badges)
-// Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation
+// Templatable: icon, color, label, content, picture, animation (whole badge), icon_animation; statistics as on the card
 // Entity-based: name, label_info / content_info (as *_info above; default: no label, content = state)
 // icon_type: icon | entity-picture | none; actions: tap_action, hold_action, double_tap_action
 // Without a color, the icon follows the entity's state color, like the built-in entity badge.
@@ -43,6 +47,16 @@ const KEYFRAMES = `
   @keyframes eb-breathe { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
   @keyframes eb-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }`;
 const CSS_COLOR = /^(#|rgb|hsl|var\()/;
+// statistics: { <name>: "<statistic id>" | { entity | statistic_id, period, stat_type, offset } }
+function statItems(c) {
+  const s = c && c.statistics;
+  if (!s || typeof s !== "object" || Array.isArray(s)) return [];
+  return Object.entries(s).map(([name, v]) => {
+    const o = typeof v === "string" ? { entity: v } : v || {};
+    return { name, id: o.statistic_id || o.entity || c.entity, period: o.period || "day",
+      type: o.stat_type || "change", offset: Number(o.offset) || 0 };
+  }).filter((it) => it.id);
+}
 
 // Shared by the card and the badge: template subscriptions, colors, entity texts, pictures, actions
 class EbBase extends HTMLElement {
@@ -60,23 +74,73 @@ class EbBase extends HTMLElement {
     this._built = false;
   }
   _unsub() {
-    (this._unsubs || []).forEach((p) => Promise.resolve(p).then((u) => u && u()).catch(() => {}));
+    this._dropTpl();
     this._unsubs = null;
+    this._stopStats();
+  }
+  _dropTpl() {
+    (this._unsubs || []).forEach((p) => Promise.resolve(p).then((u) => u && u()).catch(() => {}));
   }
   _subscribe() {
     const c = this._config;
     if (!c) return;
     this._unsubs = [];
+    if (statItems(c).length) { this._startStats(); return; } // templates wait for the first statistics fetch
+    this._subscribeTpl({ config: c, entity: c.entity });
+  }
+  _subscribeTpl(variables) {
+    const c = this._config;
     for (const key of this.constructor.TPL_KEYS) {
       const v = c[key];
       if (typeof v !== "string") continue;
       if (!v.includes("{")) { this._vals[key] = v.trim(); continue; }
       const p = this._hass.connection.subscribeMessage(
         (msg) => { if ("result" in msg) { this._vals[key] = String(msg.result).trim(); this._render(); } },
-        { type: "render_template", template: v, variables: { config: c, entity: c.entity }, strict: false }
+        { type: "render_template", template: v, variables, strict: false }
       ).catch((e) => { this._vals[key] = ""; console.warn(this.localName, key, e); });
       this._unsubs.push(p);
     }
+  }
+  // Long-term statistics (recorder): fetched on load, every 5 minutes and on reconnect; passed to templates as `stats`
+  _startStats() {
+    const c = this._config, gen = (this._statsGen = (this._statsGen || 0) + 1);
+    const items = statItems(c);
+    const run = async () => {
+      const prev = this._stats || {};
+      const stats = {};
+      await Promise.all(items.map(async (it) => {
+        try {
+          const r = await this._hass.callWS({ type: "recorder/statistic_during_period", statistic_id: it.id,
+            calendar: { period: it.period, ...(it.offset ? { offset: it.offset } : {}) }, types: [it.type] });
+          const n = r ? r[it.type] : null;
+          stats[it.name] = typeof n === "number" && isFinite(n) ? n : null;
+        } catch (e) {
+          stats[it.name] = prev[it.name] ?? null; // keep the last value on a transient error
+          console.warn(this.localName, "statistics", it.id, e);
+        }
+      }));
+      if (gen !== this._statsGen || !this._unsubs) return; // stopped or reconfigured meanwhile
+      const key = JSON.stringify(stats);
+      if (key === this._statsKey) return;
+      this._statsKey = key;
+      this._stats = stats;
+      this._dropTpl();
+      this._unsubs = [];
+      this._subscribeTpl({ config: c, entity: c.entity, stats });
+    };
+    this._statsRun = run;
+    this._statsConn = this._hass.connection;
+    this._statsConn.addEventListener("ready", run);
+    this._statsTimer = setInterval(run, 5 * 60 * 1000);
+    run();
+  }
+  _stopStats() {
+    if (!this._statsTimer) return;
+    clearInterval(this._statsTimer);
+    if (this._statsConn) this._statsConn.removeEventListener("ready", this._statsRun);
+    this._statsTimer = this._statsRun = this._statsConn = null;
+    this._statsGen = (this._statsGen || 0) + 1;
+    this._statsKey = this._stats = null;
   }
   _color(c) {
     if (!c) return "var(--state-icon-color, var(--paper-item-icon-color))";
@@ -378,6 +442,8 @@ const I18N = {
     s_texts: "Texts", s_look: "Appearance", s_actions: "Actions",
     o_none: "None", o_name: "Name", o_state: "State", o_last_changed: "Last changed", o_last_updated: "Last updated",
     o_vertical: "Vertical", o_horizontal: "Horizontal", o_icon: "Icon", o_entity_picture: "Entity picture", o_hidden: "No icon",
+    s_stats: "Statistics", statistics: "Long-term statistics (YAML)",
+    h_statistics: "e.g. today: { entity: sensor.energy, period: day } → {{ stats.today }} in templates; period: day / week / month / year, stat_type: change / max / min / mean",
   },
   hu: {
     entity: "Entitás", name: "Név", icon: "Ikon", color: "Szín",
@@ -405,6 +471,8 @@ const I18N = {
     s_texts: "Szövegek", s_look: "Megjelenés", s_actions: "Műveletek",
     o_none: "Nincs", o_name: "Név", o_state: "Állapot", o_last_changed: "Utolsó változás", o_last_updated: "Utolsó frissítés",
     o_vertical: "Álló", o_horizontal: "Fekvő", o_icon: "Ikon", o_entity_picture: "Az entitás képe", o_hidden: "Ikon nélkül",
+    s_stats: "Statisztika", statistics: "Hosszú távú statisztika (YAML)",
+    h_statistics: "Pl. ma: { entity: sensor.energia, period: day } → a sablonokban {{ stats.ma }}; period: day / week / month / year, stat_type: change / max / min / mean",
   },
 };
 const lang = (hass) => {
@@ -427,6 +495,8 @@ const fields = (d, hass) => {
     iconType: { name: "icon_type", selector: { select: { mode: "dropdown", options: [
       { value: "icon", label: t("o_icon") }, { value: "entity-picture", label: t("o_entity_picture") }, { value: "none", label: t("o_hidden") }] } } },
     px: (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box", unit_of_measurement: "px" } } }),
+    stats: { name: "stats", type: "expandable", flatten: true, title: t("s_stats"), icon: "mdi:chart-line", schema: [
+      { name: "statistics", selector: { object: {} } }] },
   };
 };
 function cardSchema(d, hass) {
@@ -468,6 +538,7 @@ function cardSchema(d, hass) {
       f.act("tap_action", "more-info"), f.act("hold_action", "more-info"),
       f.act("double_tap_action", "none"), f.act("icon_tap_action", "none"),
     ] },
+    f.stats,
   ];
 }
 function badgeSchema(d, hass) {
@@ -495,6 +566,7 @@ function badgeSchema(d, hass) {
     { name: "actions", type: "expandable", flatten: true, title: f.t("s_actions"), icon: "mdi:gesture-tap", schema: [
       f.act("tap_action", "more-info"), f.act("hold_action", "more-info"), f.act("double_tap_action", "none"),
     ] },
+    f.stats,
   ];
 }
 // Form fields <-> config keys (layout <-> vertical, color <-> icon_color; icon_type "icon" = key absent)
@@ -534,7 +606,7 @@ class EbEditorBase extends HTMLElement {
       if (k === "layout") { delete c.vertical; c.layout = v || "vertical"; continue; }
       if (k === "icon_type") { if (v && v !== "icon") c.icon_type = v; else delete c.icon_type; continue; }
       if (k === "color") delete c.icon_color;
-      if (empty(v) || v === false || (k.endsWith("_info") && v === "none" && c[k] === undefined)) delete c[k];
+      if (empty(v) || v === false || (k === "statistics" && (typeof v !== "object" || !Object.keys(v).length)) || (k.endsWith("_info") && v === "none" && c[k] === undefined)) delete c[k];
       else c[k] = v;
     }
     for (const k of ["icon_size", "primary_font_size", "secondary_font_size"]) if (c[k] !== undefined && !Number(c[k])) delete c[k];
