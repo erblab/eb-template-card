@@ -25,7 +25,7 @@ A dependency-free Home Assistant dashboard card and view badge. Icon, color, tex
 
 **HACS:** HACS → ⋮ → *Custom repositories* → `https://github.com/erblab/eb-template-card`, category **Dashboard** → download *EB template card*. HACS registers the resource for you.
 
-**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.7.0` (JavaScript module). Bump `?v=` on every update.
+**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.7.1` (JavaScript module). Bump `?v=` on every update.
 
 ## Editing
 
@@ -170,7 +170,7 @@ Built for personal use and shared **as is**, without warranty — use it at your
 
 Függőség nélküli Home Assistant dashboard-kártya és jelvény: Jinja-sablonokból vagy az entitás állapotából rajzol ikont, színt, szöveget, hátteret és animációt; a szövegstílus, az ikonalak, a keret és a sarkok kártyánként állíthatók. Egyetlen kis fájl, vizuális szerkesztővel. Ugyanez a fájl ad egy sablonos jelvényt is (`custom:eb-template-badge`).
 
-**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.7.0` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
+**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.7.1` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
 
 **Statisztika (v1.6.0):** a `statistics` kulccsal a kártya maga kéri le a hosszú távú statisztikát (időszak: `day`/`week`/`month`/`year`, típus: `change`/`max`/`min`/`mean`, `offset`), és a sablonokban `{{ stats.<név> }}` néven adja; 5 percenként frissül. Tizedesvesszőhöz: `{{ '%.2f' | format(stats.ma) | replace('.', ',') }}`.
 

@@ -1,4 +1,4 @@
-// eb-template-card v1.7.0 — a dependency-free template card and badge for Home Assistant
+// eb-template-card v1.7.1 — a dependency-free template card and badge for Home Assistant
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //

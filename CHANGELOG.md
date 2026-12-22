@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 — 2026-12-22
+- No functional change; existing cards and badges work exactly as before.
+- README: logo, screenshots, background & acknowledgements, status & support.
+- Bug reports are open on GitHub (issue form); HACS validation runs on every push.
+
 ## 1.7.0 — 2026-12-22
 - Text style per line: `primary_color` / `secondary_color` (templatable; default: theme), `primary_bold` / `primary_italic`, `secondary_bold` / `secondary_italic`, `text_align` (left / center / right).
 - `decimal_comma`: decimal numbers in the texts are shown with a comma (22.5 → 22,5); version numbers and IP addresses are left alone. Note: Home Assistant turns a template that returns only a number into a number (4.20 → 4.2), so fixed decimals still belong in the template.
