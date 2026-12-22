@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in the card, the badge or the visual editor does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bug reports only – **feature requests are not accepted** (see *Status & support* in the README).
+        Issues are public: please remove names, addresses, tokens and private URLs from the YAML and screenshots.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: I use the latest release of the card and have cleared the browser / app cache.
+          required: true
+        - label: This is a bug, not a feature request.
+          required: true
+  - type: input
+    id: card_version
+    attributes:
+      label: Card version
+      placeholder: 1.7.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.0
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser or app
+      placeholder: Chrome on Windows, iOS app…
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+      description: Include the steps to reproduce it. Screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: yaml
+    attributes:
+      label: Card or badge YAML
+      description: The smallest configuration that shows the problem.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console errors
+      description: Optional – from the developer tools (F12 → Console).
+      render: text

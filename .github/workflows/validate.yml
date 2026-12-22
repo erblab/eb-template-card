@@ -17,6 +17,3 @@ jobs:
         uses: "hacs/action@main"
         with:
           category: "plugin"
-          # Temporary: GitHub issues are not enabled yet. Remove before the
-          # HACS default-catalog submission (the action must pass without ignores).
-          ignore: "issues"
