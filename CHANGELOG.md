@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.2 — 2026-12-24
+- Fix: only a real primary press starts an action. Right and middle clicks, ctrl+click on a Mac, a button pressed elsewhere and released on the card, and a cancelled touch no longer do.
+- Fix: a template whose result is `None` is empty (it showed “null”, or hid the entity's own icon); a result like `21.5, 22` keeps its space.
+- Fix: a late result of the previous template can no longer overwrite the text after editing.
+- Fix: the badge's default icon color follows the built-in entity badge for sensors and other entities without a state color (whole numbers looked “active”, decimal numbers and timestamps had no color); battery level, device class and group colors too.
+- Fix: a text given as a number (`primary: 42`) is shown.
+- Fix: `toggle` works on locks (unlock if locked, otherwise lock).
+- Fixed texts and icons appear as soon as the card is attached, not at the next state change.
+- Performance: a card is redrawn only when its own entity, its templates or the language / registry data change, not on every state change in Home Assistant.
+- Tests that run in a real browser, without packages: `node test/run.mjs`.
+
 ## 1.7.1 — 2026-12-22
 - No functional change; existing cards and badges work exactly as before.
 - README: logo, screenshots, background & acknowledgements, status & support.

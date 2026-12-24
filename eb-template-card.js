@@ -1,4 +1,4 @@
-// eb-template-card v1.7.1 — a dependency-free template card and badge for Home Assistant
+// eb-template-card v1.7.2 — a dependency-free template card and badge for Home Assistant
 // https://github.com/erblab/eb-template-card · MIT License
 // Usage: type: custom:eb-template-card (card) · type: custom:eb-template-badge (view badge)
 //
@@ -27,6 +27,7 @@
 //   decimal_comma: shows decimal numbers in the texts with a comma (22.5 -> 22,5)
 // Actions: tap_action, hold_action, double_tap_action, icon_tap_action:
 //   navigate | more-info | toggle | perform-action (call-service) | url | none; confirmation supported
+//   (toggle on a lock: unlock if locked, otherwise lock)
 // Animations: spin, shake, pulse, glow, breathe, blink (empty or "none" = off)
 //
 // BADGE (templated view badge)
@@ -57,6 +58,24 @@ const KEYFRAMES = `
   @keyframes eb-glow { 0%,100% { filter: drop-shadow(0 0 0 currentColor); } 50% { filter: drop-shadow(0 0 8px currentColor); } }
   @keyframes eb-breathe { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
   @keyframes eb-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.2; } }`;
+// Domains whose state has its own color in the Home Assistant themes; the rest is simply active or inactive
+const STATE_COLORED = new Set(("alarm_control_panel alert automation binary_sensor calendar camera climate cover device_tracker fan group "
+  + "humidifier input_boolean lawn_mower light lock media_player person plant remote schedule script siren sun switch timer timer_list "
+  + "update vacuum valve water_heater weather").split(" "));
+// Domains whose state is only the time of the last event: active even if "unknown"
+const EVENT_DOMAINS = new Set("ai_task button conversation event image infrared input_button notify radio_frequency scene stt tag tts wake_word datetime".split(" "));
+// Inactive states besides off / unknown / unavailable, and domains with a fixed list of active states
+const INACTIVE = { alarm_control_panel: ["disarmed"], alert: ["idle"], cover: ["closed"], device_tracker: ["not_home"], person: ["not_home"],
+  lawn_mower: ["docked", "paused", "idle"], lock: ["locked"], media_player: ["standby"], timer_list: ["0"],
+  vacuum: ["idle", "docked", "paused"], valve: ["closed"] };
+const ACTIVE = { camera: ["streaming", "recording"], group: ["on", "home", "open", "locked", "problem"], plant: ["problem"], timer: ["active"] };
+function stateActive(domain, state) {
+  if (EVENT_DOMAINS.has(domain)) return state !== "unavailable";
+  if (state === "unavailable" || state === "unknown" || (state === "off" && domain !== "alert")) return false;
+  return ACTIVE[domain] ? ACTIVE[domain].includes(state) : !(INACTIVE[domain] || []).includes(state);
+}
+// "Heat/Cool" -> heat_cool, as in the theme variable names
+const slug = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "unknown";
 const CSS_COLOR = /^(#|rgb|hsl|var\()/;
 // statistics: { <name>: "<statistic id>" | { entity | statistic_id, period, stat_type, offset } }
 function statItems(c) {
@@ -69,13 +88,30 @@ function statItems(c) {
   }).filter((it) => it.id);
 }
 
+// Parts of hass, besides the entity's state, that names, states and icons depend on (language, registries, formatters)
+const HASS_KEYS = ["locale", "language", "localize", "config", "entities", "devices", "areas", "floors", "formatEntityState", "formatEntityName"];
+// Text of a template result. Home Assistant turns results that look like a Python literal into data:
+// None -> null, "21.5, 22" -> [21.5, 22]
+function resultText(r) {
+  if (r === null || r === undefined) return "";
+  if (Array.isArray(r)) return r.map((x) => (x === null ? "None" : resultText(x))).join(", ");
+  return typeof r === "object" ? JSON.stringify(r) : String(r).trim();
+}
+
 // Shared by the card and the badge: template subscriptions, colors, entity texts, pictures, actions
 class EbBase extends HTMLElement {
   set hass(hass) {
+    const old = this._hass;
     this._hass = hass;
-    if (!this._built) this._build();
+    if (!this._built) this._build(); // renders, too
+    else if (this._affects(old, hass)) this._render();
     if (!this._unsubs && this.isConnected) this._subscribe();
-    this._render();
+  }
+  // Home Assistant hands over a new hass on every state change of any entity: redraw only if this card can look different
+  _affects(old, hass) {
+    const c = this._config || {}, id = c.entity;
+    return !old || (!!id && old.states[id] !== hass.states[id]) || HASS_KEYS.some((k) => old[k] !== hass[k])
+      || [c.primary_info, c.secondary_info, c.label_info, c.content_info].some((i) => i === "last-changed" || i === "last-updated"); // relative time
   }
   connectedCallback() { if (this._hass && !this._unsubs) this._subscribe(); }
   disconnectedCallback() { this._unsub(); }
@@ -100,17 +136,20 @@ class EbBase extends HTMLElement {
     this._subscribeTpl({ config: c, entity: c.entity });
   }
   _subscribeTpl(variables) {
-    const c = this._config;
+    const c = this._config, subs = this._unsubs;
+    // Results still on their way when the subscriptions are replaced or dropped are ignored
+    const set = (key, text) => { if (this._unsubs === subs) { this._vals[key] = text; this._render(); } };
     for (const key of this.constructor.TPL_KEYS) {
-      const v = c[key];
+      const v = typeof c[key] === "number" ? String(c[key]) : c[key]; // primary: 42
       if (typeof v !== "string") continue;
       if (!v.includes("{")) { this._vals[key] = v.trim(); continue; }
       const p = this._hass.connection.subscribeMessage(
-        (msg) => { if ("result" in msg) { this._vals[key] = String(msg.result).trim(); this._render(); } },
+        (msg) => { if ("result" in msg) set(key, resultText(msg.result)); },
         { type: "render_template", template: v, variables, strict: false }
-      ).catch((e) => { this._vals[key] = ""; console.warn(this.localName, key, e); });
-      this._unsubs.push(p);
+      ).catch((e) => { set(key, ""); console.warn(this.localName, key, e); });
+      subs.push(p);
     }
+    this._render(); // the fixed values
   }
   // Long-term statistics (recorder): fetched on load, every 5 minutes and on reconnect; passed to templates as `stats`
   _startStats() {
@@ -161,7 +200,8 @@ class EbBase extends HTMLElement {
   _anim(name) { return ANIMS[(name || "").toLowerCase()] || "none"; }
   // Text line: content (decimal comma if asked), color, bold, italic, font size
   _text(el, text, color, bold, italic, size) {
-    el.textContent = this._config.decimal_comma ? decComma(text) : text;
+    const t = String(this._config.decimal_comma ? decComma(text) : text);
+    if (el.textContent !== t) el.textContent = t;
     el.style.color = color ? this._color(color) : "";
     el.style.fontWeight = bold ? "700" : "";
     el.style.fontStyle = italic ? "italic" : "";
@@ -171,12 +211,22 @@ class EbBase extends HTMLElement {
   _shape() { return { rounded: "25%", square: "0" }[this._config.icon_shape] || "50%"; }
   // Border in the given color; at least 1px even if the theme hides card borders
   _border(color) { return color ? `max(1px, var(--ha-card-border-width, 1px)) solid ${this._color(color)}` : ""; }
-  // The theme's state color of an entity (as the built-in badge and tile use it)
+  // The theme's color for the entity's state, by the rules of the built-in entity badge
   _stateColor(st) {
     if (!st) return this._color("");
-    const d = st.entity_id.split(".")[0], s = String(st.state).replace(/ /g, "_");
-    const off = ["off", "unavailable", "unknown", "idle", "standby", "closed", "not_home", "locked"].includes(st.state);
-    return `var(--state-${d}-${s}-color, var(--state-${d}-${off ? "inactive" : "active"}-color, var(--state-${off ? "inactive" : "active"}-color, var(--state-icon-color))))`;
+    if (st.state === "unavailable") return "var(--state-unavailable-color, var(--state-icon-color))";
+    const own = st.entity_id.split(".")[0], active = stateActive(own, st.state), dc = st.attributes.device_class;
+    if (own === "sensor" && dc === "battery" && !isNaN(Number(st.state))) {
+      const n = Number(st.state);
+      return `var(--state-sensor-battery-${n >= 70 ? "high" : n >= 30 ? "medium" : "low"}-color, var(--state-icon-color))`;
+    }
+    // A group whose members are all of one kind is colored as that kind
+    const kinds = own === "group" ? [...new Set((st.attributes.entity_id || []).map((e) => e.split(".")[0]))] : [];
+    const d = kinds.length === 1 && STATE_COLORED.has(kinds[0]) ? kinds[0] : own;
+    if (!STATE_COLORED.has(d)) return `var(--${active ? "primary" : "state-inactive"}-color, var(--state-icon-color))`; // e.g. sensor
+    const key = active ? "active" : "inactive", state = slug(st.state);
+    return [...(dc ? [`${d}-${dc}-${state}`] : []), `${d}-${state}`, `${d}-${key}`, key]
+      .reduceRight((rest, n) => `var(--state-${n}-color, ${rest})`, "var(--state-icon-color)");
   }
   _info(kind, st) {
     const c = this._config, h = this._hass;
@@ -206,15 +256,20 @@ class EbBase extends HTMLElement {
   }
   // Tap, hold, double tap (and optionally icon tap) on the given element
   _bindActions(target, iconBox) {
-    let holdTimer = null, held = false, lastTap = 0, tapTimer = null, fromIcon = false;
+    // press: the event that pressed the primary button (or touched) here, while it is still down
+    let press = null, holdTimer = null, held = false, lastTap = 0, tapTimer = null, fromIcon = false;
+    const cancel = () => { clearTimeout(holdTimer); press = null; };
     const down = (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      press = e;
       fromIcon = !!iconBox && iconBox.contains(e.composedPath ? e.composedPath()[0] : e.target);
       held = false;
       clearTimeout(holdTimer);
       holdTimer = setTimeout(() => { held = true; this._act("hold_action"); }, 500);
     };
-    const up = () => {
-      clearTimeout(holdTimer);
+    const up = (e) => {
+      if (!press || e.pointerId !== press.pointerId) return;
+      cancel();
       if (held) return;
       const c = this._config;
       if (fromIcon && c.icon_tap_action) { this._act("icon_tap_action"); return; }
@@ -229,9 +284,11 @@ class EbBase extends HTMLElement {
     };
     target.addEventListener("pointerdown", down);
     target.addEventListener("pointerup", up);
-    target.addEventListener("pointercancel", () => clearTimeout(holdTimer));
-    target.addEventListener("pointerleave", () => clearTimeout(holdTimer));
-    target.addEventListener("contextmenu", (e) => e.preventDefault());
+    for (const type of ["pointercancel", "pointerleave"]) target.addEventListener(type, (e) => { if (press && e.pointerId === press.pointerId) cancel(); });
+    target.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (press && press.pointerType === "mouse") cancel(); // ctrl+click on a Mac; a long touch stays a hold
+    });
   }
   _act(which) {
     const c = this._config;
@@ -247,7 +304,9 @@ class EbBase extends HTMLElement {
     } else if (a.action === "more-info" && (a.entity || c.entity)) {
       this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: a.entity || c.entity }, bubbles: true, composed: true }));
     } else if (a.action === "toggle" && c.entity) {
-      this._hass.callService("homeassistant", "toggle", { entity_id: c.entity });
+      const lock = c.entity.startsWith("lock."); // locks have no toggle service: unlock if locked, lock in any other state
+      const locked = lock && this._hass.states[c.entity]?.state === "locked";
+      this._hass.callService(lock ? "lock" : "homeassistant", lock ? (locked ? "unlock" : "lock") : "toggle", { entity_id: c.entity });
     } else if ((a.action === "perform-action" || a.action === "call-service") && (a.perform_action || a.service)) {
       const [domain, service] = (a.perform_action || a.service).split(".");
       this._hass.callService(domain, service, a.data || a.service_data || {}, a.target);

@@ -25,7 +25,7 @@ A dependency-free Home Assistant dashboard card and view badge. Icon, color, tex
 
 **HACS:** HACS → ⋮ → *Custom repositories* → `https://github.com/erblab/eb-template-card`, category **Dashboard** → download *EB template card*. HACS registers the resource for you.
 
-**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.7.1` (JavaScript module). Bump `?v=` on every update.
+**Manual:** copy `eb-template-card.js` to `/config/www/`, then add a dashboard resource `/local/eb-template-card.js?v=1.7.2` (JavaScript module). Bump `?v=` on every update.
 
 ## Editing
 
@@ -91,7 +91,7 @@ grid_options:
 | `icon_color` | alias of `color` |
 | `transparent` | no background, border or shadow |
 | `multiline_secondary` | the secondary line may wrap (`\n` too) |
-| `tap_action`, `hold_action`, `double_tap_action`, `icon_tap_action` | `navigate`, `more-info`, `toggle`, `perform-action` (`call-service`), `url`, `none`; `confirmation` supported. Default: tap and hold = more-info |
+| `tap_action`, `hold_action`, `double_tap_action`, `icon_tap_action` | `navigate`, `more-info`, `toggle`, `perform-action` (`call-service`), `url`, `none`; `confirmation` supported. Default: tap and hold = more-info. `toggle` on a lock unlocks it if locked, otherwise locks it |
 | `statistics` | long-term statistics for the templates, see below |
 
 The built-in `visibility` and `grid_options` work as usual. Templates are rendered by Home Assistant itself (`render_template` subscription) and update live.
@@ -160,6 +160,10 @@ EB template card started as a small personal project for one home's dashboards. 
 
 The code here is written from scratch and is not derived from these projects; a few option names (`primary`, `secondary`, `icon_color`, `badge_icon`…) simply follow familiar conventions.
 
+## Tests
+
+`node test/run.mjs` runs the tests in a headless Chromium-based browser (Chrome, Chromium, Brave or Edge); no packages are needed. `node test/run.mjs --serve` serves the test page and a small demo page for any browser.
+
 ## Status & support
 
 Built for personal use and shared **as is**, without warranty — use it at your own risk (see [LICENSE](LICENSE)). Maintenance is limited to bug fixes, security fixes and compatibility with new Home Assistant releases. **Feature requests are not accepted.** Bug reports are welcome as GitHub issues — please include your Home Assistant version and the card's YAML.
@@ -170,7 +174,7 @@ Built for personal use and shared **as is**, without warranty — use it at your
 
 Függőség nélküli Home Assistant dashboard-kártya és jelvény: Jinja-sablonokból vagy az entitás állapotából rajzol ikont, színt, szöveget, hátteret és animációt; a szövegstílus, az ikonalak, a keret és a sarkok kártyánként állíthatók. Egyetlen kis fájl, vizuális szerkesztővel. Ugyanez a fájl ad egy sablonos jelvényt is (`custom:eb-template-badge`).
 
-**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.7.1` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
+**Telepítés:** HACS → ⋮ → *Egyéni tárolók* → `https://github.com/erblab/eb-template-card`, kategória **Dashboard**. Kézzel: a fájl a `/config/www/` mappába, erőforrás `/local/eb-template-card.js?v=1.7.2` (JavaScript-modul), frissítéskor a `?v=` értékét növelni kell.
 
 **Statisztika (v1.6.0):** a `statistics` kulccsal a kártya maga kéri le a hosszú távú statisztikát (időszak: `day`/`week`/`month`/`year`, típus: `change`/`max`/`min`/`mean`, `offset`), és a sablonokban `{{ stats.<név> }}` néven adja; 5 percenként frissül. Tizedesvesszőhöz: `{{ '%.2f' | format(stats.ma) | replace('.', ',') }}`.
 

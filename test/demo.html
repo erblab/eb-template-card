@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>eb-template-card demo</title>
+<style>
+  :root { --primary-color: #03a9f4; --primary-text-color: #212121; --secondary-text-color: #727272; --state-icon-color: #44739e;
+    --state-active-color: #ffc107; --state-inactive-color: #9e9e9e; --state-unavailable-color: #bdbdbd; --green-color: #4caf50; --red-color: #f44336;
+    --state-sensor-battery-high-color: #4caf50; --state-sensor-battery-medium-color: #ff9800; --state-sensor-battery-low-color: #f44336; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; background: #fafafa; color: #212121; }
+  h2 { font-size: 15px; margin: 20px 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+  .row > eb-template-card { width: 170px; height: 130px; }
+  ha-card { display: block; background: #fff; border: 1px solid #e0e0e0; border-radius: 12px; }
+  #log { background: #fff; border: 1px solid #e0e0e0; min-height: 60px; padding: 8px; white-space: pre-wrap; }
+</style>
+<h1>eb-template-card demo</h1>
+<p>Made-up data; no Home Assistant is needed. Actions are written to the log.</p>
+<h2>Cards</h2><div class="row" id="cards"></div>
+<h2>Badges without a configured color</h2><div class="row" id="badges"></div>
+<h2>Actions</h2><div id="log"></div>
+<h2>Redraw cost</h2><p><button id="run">128 cards, 200 updates of another entity</button> <span id="cost"></span></p>
+<script type="module">
+  import { FakeHA, entity } from "./fake-hass.js";
+  // Stand-ins for Home Assistant's own elements (their styles must reach into the card's shadow root)
+  customElements.define("ha-card", class extends HTMLElement {
+    connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; background: #fff; border: 1px solid #e0e0e0; border-radius: 12px; }</style><slot></slot>`; }
+  });
+  const glyph = (get) => class extends HTMLElement {
+    connectedCallback() { this.style.fontSize = "var(--mdc-icon-size)"; this.style.lineHeight = "1"; this.draw(); }
+    set icon(v) { this._icon = v; this.draw(); }
+    get icon() { return this._icon; }
+    set stateObj(v) { this._st = v; this.draw(); }
+    draw() { const t = get(this); if (this.textContent !== t) this.textContent = t; }
+  };
+  customElements.define("ha-icon", glyph((e) => (e._icon ? "★" : "")));
+  customElements.define("ha-state-icon", glyph(() => "●"));
+  await import("../eb-template-card.js");
+
+  const ha = new FakeHA(
+    entity("light.lamp", "on", { friendly_name: "Lamp" }), entity("lock.door", "locked", { friendly_name: "Front door" }),
+    entity("sensor.whole", "21", { friendly_name: "Whole number", unit_of_measurement: "°C" }),
+    entity("sensor.decimal", "21.5", { friendly_name: "Decimal number", unit_of_measurement: "°C" }),
+    entity("sensor.time", "2026-12-24T10:00:00+00:00", { friendly_name: "Timestamp" }),
+    entity("sensor.battery", "18", { friendly_name: "Battery", device_class: "battery", unit_of_measurement: "%" }),
+    entity("switch.pump", "on", { friendly_name: "Switch" }), entity("sensor.gone", "unavailable", { friendly_name: "Unavailable" }));
+  const log = (t) => { document.getElementById("log").textContent += t + "\n"; };
+  ha.hass.callService = (d, s, data) => log(`${d}.${s} ${JSON.stringify(data)}`);
+  addEventListener("hass-more-info", (e) => log(`more-info ${e.detail.entityId}`));
+  const all = [];
+  const add = (parent, type, config) => {
+    const el = document.createElement(type);
+    el.setConfig(config);
+    el.hass = ha.hass;
+    parent.append(el);
+    all.push(el);
+  };
+  const cards = document.getElementById("cards"), badges = document.getElementById("badges");
+  add(cards, "eb-template-card", { entity: "light.lamp", icon_background: true, primary_info: "name", secondary: "tap: more-info" });
+  add(cards, "eb-template-card", { entity: "lock.door", primary_info: "name", secondary: "tap: toggle", tap_action: { action: "toggle" }, hold_action: { action: "none" } });
+  add(cards, "eb-template-card", { entity: "light.lamp", icon: "{{ none }}", primary: "{{ none }}", secondary: "result: None" });
+  add(cards, "eb-template-card", { entity: "light.lamp", icon: "mdi:star", primary: "{{ two }}", secondary: "two numbers", decimal_comma: true });
+  add(cards, "eb-template-card", { entity: "light.lamp", icon: "mdi:star", color: "green", primary: 42, secondary: "primary: 42" });
+  for (const id of ["sensor.whole", "sensor.decimal", "sensor.time", "sensor.battery", "switch.pump", "sensor.gone"]) add(badges, "eb-template-badge", { entity: id, label_info: "name" });
+  ha.emit("{{ none }}", null);
+  ha.emit("{{ two }}", [21.5, 22]);
+
+  document.getElementById("run").onclick = async () => {
+    const box = document.createElement("div");
+    box.className = "row";
+    document.body.append(box);
+    const list = Array.from({ length: 128 }, () => {
+      const el = document.createElement("eb-template-card");
+      el.setConfig({ entity: "light.lamp", primary_info: "name", secondary_info: "state" });
+      el.hass = ha.hass;
+      box.append(el);
+      return el;
+    });
+    let changes = 0;
+    const seen = new MutationObserver((l) => { changes += l.length; });
+    for (const el of list) seen.observe(el.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true });
+    const start = performance.now();
+    for (let i = 0; i < 200; i++) { const h = ha.setState(entity("sensor.whole", String(i))); for (const el of list) el.hass = h; }
+    const ms = (performance.now() - start) / 200;
+    await new Promise((r) => setTimeout(r));
+    document.getElementById("cost").textContent = `${ms.toFixed(3)} ms and ${changes / 200} DOM changes per update`;
+    box.remove();
+  };
+</script>
+</html>
